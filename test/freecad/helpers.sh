@@ -35,17 +35,19 @@ newest_release() {
     tags+="$(jq -r '.[] | select(.draft == false and .prerelease == false) | .tag_name' <<<"${listing}")"$'\n'
     if [[ "$(jq 'length' <<<"${listing}")" -lt 100 ]]; then break; fi
   done
-  grep -E "^${series//./\\.}\.[0-9]+$" <<<"${tags}" | sort -V -r | head -n 1
+  grep -E "^${series//./\\.}(\.[0-9]+)?$" <<<"${tags}" | sort -V -r | head -n 1
 }
 
 # Succeeds when freecadcmd, run through the command prefix in the remaining arguments (such as `sudo -n`), reports
-# release $1.
+# release $1. Two-part releases such as 26.3 may report 26.3.0.
 reports_release() {
   local release="$1"
+  local pattern="^FreeCAD ${release//./\\.}"
   local output
   shift
+  if [[ "${release}" =~ ^[0-9]+\.[0-9]+$ ]]; then pattern+='(\.0)?'; fi
   output="$("$@" timeout "${LIMIT}" freecadcmd --version)" || return
-  grep -qE "^FreeCAD ${release//./\\.}( |\$)" <<<"${output}" || {
+  grep -qE "${pattern}( |\$)" <<<"${output}" || {
     printf 'freecadcmd reports "%s", expected %s\n' "${output}" "${release}" >&2
     return 1
   }
@@ -78,9 +80,11 @@ fonts_are_configured() {
   [[ -r /etc/fonts/fonts.conf && -n "${font}" ]]
 }
 
-# Prints the type, mode, owner, size, mtime, and path of every entry of the tree, sorted.
+# Prints the type, mode, owner, size, mtime, and path of every non-directory entry (and type, mode, owner, and path
+# of every directory) of the tree, sorted. Directory mtimes are excluded because FreeCAD 26.3's GUI probes its
+# built-in PreferencePacks directory without creating, modifying, or removing any file.
 tree_manifest() {
-  find "${TREE}" -printf '%y %m %u %s %T@ %p\n' | sort
+  find "${TREE}" \( -type d -printf '%y %m %u %p\n' \) -o -printf '%y %m %u %s %T@ %p\n' | sort
 }
 
 # Succeeds when /usr/local/bin/freecad and /usr/local/bin/freecadcmd are links to the launchers in the tree.

@@ -42,34 +42,48 @@ asset_name() {
 }
 
 # Writes the API metadata of release $1 to file $2, with prerelease $3, draft $4, and the remaining arguments as its
-# asset names.
+# asset specs (`name` or `name::digest`).
 write_metadata() {
   local release="$1"
   local file="$2"
   local prerelease="$3"
   local draft="$4"
-  local name
+  local entry
+  local asset_entry
+  local asset_digest
   local separator=""
   shift 4
   {
     printf '{"tag_name": "%s", "draft": %s, "prerelease": %s, "assets": [' "${release}" "${draft}" "${prerelease}"
-    for name in "$@"; do
-      printf '%s{"name": "%s"}' "${separator}" "${name}"
+    for entry in "$@"; do
+      if [[ "${entry}" == *::* ]]; then
+        asset_entry="${entry%%::*}"
+        asset_digest="${entry#*::}"
+        printf '%s{"name": "%s", "digest": "%s"}' "${separator}" "${asset_entry}" "${asset_digest}"
+      else
+        printf '%s{"name": "%s"}' "${separator}" "${entry}"
+      fi
       separator=", "
     done
     printf ']}\n'
   } >"${file}"
 }
 
-# Builds a stand-in AppImage whose freecadcmd reports release $1, with its checksum file and its API metadata; $2 is
-# normal, incompatible (freecadcmd fails), or active_failure (it fails only when run from /opt/freecad); $3 replaces
-# the `-py311` part of the asset name. The stand-in unpacks its payload on --appimage-extract, as an AppImage does.
+# Builds a stand-in AppImage whose freecadcmd reports release $1 (or $1.0 for two-part tags), with its API metadata
+# and optional checksum file; $2 is normal, incompatible (freecadcmd fails), or active_failure (it fails only when
+# run from /opt/freecad); $3 replaces the `-py311` part of the asset name; $4 is with_checksum (default),
+# no_checksum (includes GitHub sha256 digest in metadata), or no_checksum_no_digest.
 make_release() {
   local release="$1"
   local behavior="${2-normal}"
+  local checksum_mode="${4-with_checksum}"
   local dir="${FIXTURE_DIR}/releases/${release}"
   local name
   local program
+  local reported="${release}"
+  local digest
+  local extra_assets=()
+  if [[ "${release}" =~ ^[0-9]+\.[0-9]+$ ]]; then reported="${release}.0"; fi
   name="$(asset_name "${release}" "${3--py311}")"
   rm -rf "${dir}"
   mkdir -p "${dir}/payload/usr/bin" "${dir}/payload/usr/ssl"
@@ -78,7 +92,7 @@ make_release() {
 #!/usr/bin/env bash
 if [[ '${behavior}' == incompatible ]]; then exit 1; fi
 if [[ '${behavior}' == active_failure && "\$0" == /opt/freecad/usr/bin/* ]]; then exit 1; fi
-printf 'FreeCAD %s Revision: fixture\\n' '${release}'
+printf 'FreeCAD %s Revision: fixture\\n' '${reported}'
 SCRIPT
   done
   printf '#!/bin/sh\nexit 0\n' >"${dir}/payload/usr/bin/python"
@@ -94,10 +108,22 @@ touch '${dir}/executed'
 cp -a '${dir}/payload' squashfs-root
 find squashfs-root -type f
 SCRIPT
-  printf '%s  %s\n' "$(sha256sum "${dir}/${name}" | cut -d ' ' -f 1)" "${name}" >"${dir}/${name}-SHA256.txt"
+  digest="$(sha256sum "${dir}/${name}" | cut -d ' ' -f 1)"
+  case "${checksum_mode}" in
+    with_checksum)
+      printf '%s  %s\n' "${digest}" "${name}" >"${dir}/${name}-SHA256.txt"
+      extra_assets=("${name}" "${name}-SHA256.txt")
+      ;;
+    no_checksum)
+      extra_assets=("${name}::sha256:${digest}")
+      ;;
+    no_checksum_no_digest)
+      extra_assets=("${name}")
+      ;;
+  esac
   write_metadata "${release}" "${FIXTURE_DIR}/api/tags/${release}.json" false false \
-    "freecad_source_${release}.tar.gz" "FreeCAD_${release}-Linux-other-py311.AppImage" "${name}" \
-    "${name}-SHA256.txt" "${name}.zsync" "FreeCAD_${release}-Windows-x86_64-py311.7z"
+    "freecad_source_${release}.tar.gz" "FreeCAD_${release}-Linux-other-py311.AppImage" \
+    "${extra_assets[@]}" "${name}.zsync" "FreeCAD_${release}-Windows-x86_64-py311.7z"
 }
 
 # Writes page $1 of the release listing, holding one release per remaining argument, written as tag, tag:prerelease,
@@ -159,14 +185,17 @@ make_release 1.1.10
 make_release 1.2.0
 make_release 1.2.1 normal -py313
 make_release 1.3.0 normal ""
+make_release 26.3 normal "" no_checksum
+make_release 26.3.1 normal "" no_checksum
+make_release 26.4.0 normal "" no_checksum_no_digest
 cp "${FIXTURE_DIR}/api/tags/1.2.0.json" "${FIXTURE_DIR}/api/latest.json"
 # A listing in no useful order, with weekly builds, a pre-release and a draft with plain tags, and an older series.
 make_listing_page 1 weekly-2026.11.25:prerelease 1.1.9 1.1.12:draft 1.2.0 1.1.11:prerelease 1.1.10 1.0.2 1.1.2 \
-  weekly-2026.11.18:prerelease
+  26.3rc3:prerelease 26.3 weekly-2026.11.18:prerelease
 
 before="$(requests)"
 stub_package_manager
-for value in '' latest- v1.1.4 1.1.4-rc1 weekly-2026.11.25 1.1.4.1 1 01.1 1.0 1.0.2 0.21.2 garbage; do
+for value in '' latest- v1.1.4 1.1.4-rc1 26.3rc3 weekly-2026.11.25 1.1.4.1 1 01.1 1.0 1.0.2 0.21.2 garbage; do
   check "version \"${value}\" fails naming the accepted forms" \
     fails_with "${value}" "option version is \"${value}\".*use latest, a series"
 done
@@ -194,6 +223,28 @@ check "an asset name with another Python version is accepted" run_installer 1.2.
 check "the release with another Python version is active" reports_release 1.2.1
 check "an asset name without a Python version is accepted" run_installer 1.3.0
 check "the release without a Python version is active" reports_release 1.3.0
+check "a bare two-part series release without a checksum file installs using GitHub digest" run_installer 26.3
+check "the two-part release matching 26.3.0 output is active" reports_release 26.3
+check "the marker records the two-part tag 26.3" grep -qx '26.3' "${MARKER}"
+cp "${FIXTURE_DIR}/api/page1.json" "${FIXTURE_DIR}/page1.saved"
+make_listing_page 1 26.3 26.3.1 26.3.2:prerelease
+check "a series with both a bare release and patch releases selects the patch release" run_installer 26.3
+check "series 26.3 selects 26.3.1 over 26.3 and 26.3.2rc" reports_release 26.3.1
+mv "${FIXTURE_DIR}/page1.saved" "${FIXTURE_DIR}/api/page1.json"
+cp "${FIXTURE_DIR}/api/latest.json" "${FIXTURE_DIR}/latest.saved"
+cp "${FIXTURE_DIR}/api/tags/26.3.json" "${FIXTURE_DIR}/api/latest.json"
+check "latest accepts a two-part CalVer release without a checksum file" run_installer latest
+check "latest 26.3 is active" reports_release 26.3
+mv "${FIXTURE_DIR}/latest.saved" "${FIXTURE_DIR}/api/latest.json"
+check "a release without a checksum file or GitHub digest installs over HTTPS" run_installer 26.4.0
+check "the HTTPS-only fallback release is active" reports_release 26.4.0
+printf 'corrupt\n' >"${FIXTURE_DIR}/mode"
+rm -f "${FIXTURE_DIR}/releases/26.3/executed"
+check "a release without a checksum file fails when its AppImage mismatches GitHub's sha256 digest" \
+  failed_and_kept 26.3 'does not match the sha256 digest' 26.4.0
+check "nothing from the AppImage ran after the GitHub digest failure" \
+  test ! -e "${FIXTURE_DIR}/releases/26.3/executed"
+printf 'normal\n' >"${FIXTURE_DIR}/mode"
 check "release 1.2.0 installs again" run_installer 1.2.0
 
 check "a series without a stable release fails naming it and keeps the installation" \
@@ -233,10 +284,10 @@ write_metadata 1.7.0 "${FIXTURE_DIR}/api/tags/1.7.0.json" false false "$(asset_n
   "$(asset_name 1.7.0 -py313)" "$(asset_name 1.7.0)-SHA256.txt"
 check "a release with two AppImages for the architecture fails naming it" \
   failed_and_kept 1.7.0 "release 1.7.0 holds 2 AppImages for ${ARCH}" 1.2.0
-write_metadata 1.7.0 "${FIXTURE_DIR}/api/tags/1.7.0.json" false false "$(asset_name 1.7.0)"
-check "a release without a checksum file fails naming it" \
-  failed_and_kept 1.7.0 "holds no checksum file $(asset_name 1.7.0)-SHA256.txt" 1.2.0
-check "no AppImage is requested when the asset or its checksum file is missing" no_appimage_requested_since "${before}"
+check "no AppImage is requested when the asset is missing or ambiguous" no_appimage_requested_since "${before}"
+write_metadata 1.7.0 "${FIXTURE_DIR}/api/tags/1.7.0.json" false false "$(asset_name 1.7.0)::sha256:bad"
+check "an invalid GitHub sha256 digest fails before downloading the AppImage" \
+  failed_and_kept 1.7.0 "reports an invalid sha256 digest" 1.2.0
 
 for mode in network:'cannot read the release listing' rate_limit:'cannot read the release listing .*rate limit' \
   missing_checksum:"cannot download .*$(asset_name 1.1.10)-SHA256.txt" missing_entry:'holds 0 entries' \

@@ -5,17 +5,18 @@ Installs the official FreeCAD release build under `/opt/freecad` and puts two co
 
 FreeCAD publishes its Linux build as an AppImage, which cannot start in a container without FUSE. The feature downloads
 the AppImage of a stable release from `https://github.com/FreeCAD/FreeCAD/releases`, verifies it against the SHA-256
-checksum file of the same release, and unpacks it during the image build, so nothing needs FUSE afterwards. FreeCAD
-publishes no signature for its Linux builds, so the checksum file is trusted through HTTPS alone. Release metadata comes
-from the GitHub API without a token; a build host that has used up GitHub's limit for unauthenticated requests fails
-with a message naming the URL, and a later build succeeds.
+checksum file of the same release when published (starting with `26.3`, FreeCAD publishes no `-SHA256.txt` files, so the
+download relies on HTTPS while verifying GitHub's reported asset digest when present), and unpacks it during the image
+build, so nothing needs FUSE afterwards. FreeCAD publishes no signature for its Linux builds, so verification is trusted
+through HTTPS alone. Release metadata comes from the GitHub API without a token; a build host that has used up GitHub's
+limit for unauthenticated requests fails with a message naming the URL, and a later build succeeds.
 
 The feature also installs, from the image's own repositories, what the release build leaves to the host for its GUI:
 Mesa's OpenGL and EGL libraries with its drivers, a fontconfig configuration, and the DejaVu fonts. It installs no
 display server, no VNC server, no Vulkan driver, and no add-on, workbench, or editor extension, and it leaves FreeCAD's
 preferences alone.
 
-Plan for the size: the unpacked release takes about 3.4 GiB in the image, and a build downloads about 0.8 GiB and
+Plan for the size: the unpacked release takes about 2.8–3.4 GiB in the image, and a build downloads about 0.8 GiB and
 briefly needs room for both.
 
 amd64 and arm64 images are supported. Alpine and other musl-based images are not. The supported images are listed in
@@ -23,10 +24,11 @@ amd64 and arm64 images are supported. Alpine and other musl-based images are not
 
 ## Selecting a release
 
-`version` takes `latest` (the default), a series such as `1.1`, or an exact release such as `1.1.4`; anything older than
-1.1.0 is rejected. `latest` and a series are resolved whenever the feature installs, so rebuilding can pick up new
-releases. Pin an exact release for reproducible images. Weekly builds and other pre-releases are not offered: FreeCAD
-publishes no checksum file for them.
+`version` takes `latest` (the default), a series such as `26.3` or `1.1`, or an exact release such as `1.1.4`; anything
+older than 1.1.0 is rejected. `latest` and a series are resolved whenever the feature installs, so rebuilding can pick
+up new releases (a series such as `26.3` selects the bare `26.3` release until a patch release such as `26.3.1` is
+published). Pin an exact `MAJOR.MINOR.PATCH` release for reproducible images. Weekly builds, release candidates, and
+other pre-releases are not offered.
 
 Installing the feature again with the same release keeps the installation without downloading it. Another release
 replaces it, newer or older, and a failed replacement keeps the previous one. An existing `freecad` or `freecadcmd`

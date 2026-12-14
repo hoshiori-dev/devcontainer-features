@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Installs the official FreeCAD release build: the AppImage of a stable release of github.com/FreeCAD/FreeCAD, verified
-# against the release's SHA-256 checksum file and unpacked under /opt/freecad, with the launchers
-# /usr/local/bin/freecad and /usr/local/bin/freecadcmd. Runs as root at image build time; the option `version` arrives
-# as VERSION.
+# against the release's SHA-256 checksum file when published (or GitHub's reported asset digest when present) and
+# unpacked under /opt/freecad, with the launchers /usr/local/bin/freecad and /usr/local/bin/freecadcmd. Runs as root
+# at image build time; the option `version` arrives as VERSION.
 set -euo pipefail
 
 readonly RELEASES_API="https://api.github.com/repos/FreeCAD/FreeCAD/releases"
@@ -30,6 +30,8 @@ package_manager=""
 asset_arch=""
 version=""
 asset=""
+checksum_asset=""
+asset_digest=""
 work=""
 backup=""
 managed=false
@@ -90,7 +92,7 @@ below_floor() {
 }
 
 validate_options() {
-  local hint="use latest, a series such as 1.1, or an exact release such as 1.1.4, 1.1.0 or later"
+  local hint="use latest, a series such as 26.3 or 1.1, or an exact release such as 1.1.4, 1.1.0 or later"
   [[ "${VERSION}" =~ ^(latest|(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?)$ ]] \
     || fail "option version is \"${VERSION}\"; ${hint}"
   if [[ "${VERSION}" != latest ]] && below_floor "${BASH_REMATCH[2]}" "${BASH_REMATCH[3]}"; then
@@ -217,8 +219,8 @@ install_packages() {
   fi
 }
 
-# Sets version to the numerically highest stable release of series $1 in the release listing, and leaves it empty
-# when the listing holds none.
+# Sets version to the numerically highest stable release of series $1 in the release listing, counting a bare
+# MAJOR.MINOR release as patch 0, and leaves it empty when the listing holds none.
 resolve_in_series() {
   local page
   local url
@@ -226,6 +228,7 @@ resolve_in_series() {
   local tags
   local tag
   local best=-1
+  local best_tag=""
   for ((page = 1; page <= LISTING_PAGES; page++)); do
     url="${RELEASES_API}?per_page=${LISTING_PAGE_SIZE}&page=${page}"
     log "reading the release listing ${url}"
@@ -239,11 +242,20 @@ resolve_in_series() {
       "${work}/listing.json")" \
       || fail "the release listing ${url} holds entries that are not releases; retry later"
     while IFS= read -r tag; do
-      [[ "${tag}" =~ ^${1//./\\.}\.(0|[1-9][0-9]*)$ ]] || continue
-      if ((BASH_REMATCH[1] > best)); then best="${BASH_REMATCH[1]}"; fi
+      if [[ "${tag}" == "$1" ]]; then
+        if ((0 > best)); then
+          best=0
+          best_tag="${tag}"
+        fi
+      elif [[ "${tag}" =~ ^${1//./\\.}\.(0|[1-9][0-9]*)$ ]]; then
+        if ((BASH_REMATCH[1] > best)); then
+          best="${BASH_REMATCH[1]}"
+          best_tag="${tag}"
+        fi
+      fi
     done <<<"${tags}"
     if ((entries < LISTING_PAGE_SIZE)); then
-      if ((best >= 0)); then version="$1.${best}"; fi
+      if [[ -n "${best_tag}" ]]; then version="${best_tag}"; fi
       return
     fi
   done
@@ -276,7 +288,7 @@ resolve_release() {
       "and retry later if GitHub's rate limit for unauthenticated requests was reached"
   tag="$(jq --raw-output '.tag_name | strings' "${work}/release.json")" \
     || fail "the release metadata ${url} is not a JSON object; retry later"
-  [[ "${tag}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]] \
+  [[ "${tag}" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*))?$ ]] \
     || fail "${url} names the release \"${tag}\", whose tag is not a plain version; pin an exact release"
   if below_floor "${BASH_REMATCH[1]}" "${BASH_REMATCH[2]}"; then
     fail "${url} names the release ${tag}, older than 1.1.0; pin an exact release"
@@ -291,12 +303,16 @@ resolve_release() {
   log "selected FreeCAD ${version}"
 }
 
-# Sets asset to the single AppImage of the selected release for this architecture, whose checksum file the release
-# must hold too. The Python version in the name is upstream's to change, so it is matched, not fixed.
+# Sets asset to the single AppImage of the selected release for this architecture, checksum_asset to its checksum
+# file when listed by the release, and asset_digest to GitHub's sha256 asset digest when no checksum file is listed.
+# The Python version in the name is upstream's to change, so it is matched, not fixed.
 select_asset() {
   local name
   local names
+  local raw_digest
   local matches=()
+  checksum_asset=""
+  asset_digest=""
   names="$(jq --raw-output '.assets[].name' "${work}/release.json")" \
     || fail "the metadata of release ${version} lists no assets; retry later"
   while IFS= read -r name; do
@@ -307,17 +323,29 @@ select_asset() {
   ((${#matches[@]} == 1)) \
     || fail "release ${version} holds ${#matches[@]} AppImages for ${asset_arch}, not one; pin another release"
   asset="${matches[0]}"
-  grep --quiet --line-regexp --fixed-strings "${asset}-SHA256.txt" <<<"${names}" \
-    || fail "release ${version} holds no checksum file ${asset}-SHA256.txt; pin another release"
+  if grep --quiet --line-regexp --fixed-strings "${asset}-SHA256.txt" <<<"${names}"; then
+    checksum_asset="${asset}-SHA256.txt"
+    return
+  fi
+  raw_digest="$(jq --raw-output --arg name "${asset}" \
+    '.assets[] | select(.name == $name) | .digest // ""' "${work}/release.json")"
+  if [[ "${raw_digest}" =~ ^sha256:([0-9a-f]{64})$ ]]; then
+    asset_digest="${BASH_REMATCH[1]}"
+  elif [[ "${raw_digest}" == sha256:* ]]; then
+    fail "release ${version} reports an invalid sha256 digest for ${asset}; retry later"
+  fi
 }
 
-# Succeeds when the freecadcmd at $1 reports the selected release. FreeCAD creates its per-user directories on every
-# start, so the check runs with a home inside the staging directory and leaves root's home alone.
+# Succeeds when the freecadcmd at $1 reports the selected release. Two-part releases such as 26.3 may report 26.3.0.
+# FreeCAD creates its per-user directories on every start, so the check runs with a home inside the staging directory
+# and leaves root's home alone.
 reports_version() {
   local output
+  local pattern="^FreeCAD ${version//./\\.}"
+  if [[ "${version}" =~ ^[0-9]+\.[0-9]+$ ]]; then pattern+='(\.0)?'; fi
   output="$(env --unset=XDG_CONFIG_HOME --unset=XDG_DATA_HOME --unset=XDG_CACHE_HOME HOME="${work}/home" \
     "$1" --version)" || return
-  grep --quiet --extended-regexp "^FreeCAD ${version//./\\.}( |\$)" <<<"${output}"
+  grep --quiet --extended-regexp "${pattern}( |\$)" <<<"${output}"
 }
 
 # Writes the launcher for the program $1 into ${work}/new/bin. It sets the variables upstream's AppRun sets for
@@ -344,22 +372,35 @@ install_release() {
   local hash
   local name
   local actual
-  log "downloading ${base}/${asset} and ${base}/${asset}-SHA256.txt to ${work}"
+  if [[ -n "${checksum_asset}" ]]; then
+    log "downloading ${base}/${asset} and ${base}/${checksum_asset} to ${work}"
+  else
+    log "downloading ${base}/${asset} to ${work}"
+  fi
   fetch --output "${work}/${asset}" "${base}/${asset}" \
     || fail "cannot download ${base}/${asset}; check the connection and free disk space"
-  fetch --output "${work}/checksums" "${base}/${asset}-SHA256.txt" \
-    || fail "cannot download ${base}/${asset}-SHA256.txt; release ${version} must publish its checksum file"
-  # The last entry may lack a final newline; sha256sum marks a binary-mode entry with a leading asterisk.
-  while read -r hash name || [[ -n "${hash}" ]]; do
-    if [[ "${name#\*}" == "${asset}" ]]; then
-      digest="${hash}"
-      entries=$((entries + 1))
-    fi
-  done <"${work}/checksums"
-  [[ "${entries}" == 1 && "${digest}" =~ ^[0-9a-f]{64}$ ]] \
-    || fail "${asset}-SHA256.txt holds ${entries} entries for ${asset}, not one valid entry; retry later"
-  actual="$(sha256sum "${work}/${asset}")"
-  [[ "${actual%% *}" == "${digest}" ]] || fail "${asset} does not match ${asset}-SHA256.txt; retry the download"
+  if [[ -n "${checksum_asset}" ]]; then
+    fetch --output "${work}/checksums" "${base}/${checksum_asset}" \
+      || fail "cannot download ${base}/${checksum_asset}; release ${version} must publish its checksum file"
+    # The last entry may lack a final newline; sha256sum marks a binary-mode entry with a leading asterisk.
+    while read -r hash name || [[ -n "${hash}" ]]; do
+      if [[ "${name#\*}" == "${asset}" ]]; then
+        digest="${hash}"
+        entries=$((entries + 1))
+      fi
+    done <"${work}/checksums"
+    [[ "${entries}" == 1 && "${digest}" =~ ^[0-9a-f]{64}$ ]] \
+      || fail "${checksum_asset} holds ${entries} entries for ${asset}, not one valid entry; retry later"
+    actual="$(sha256sum "${work}/${asset}")"
+    [[ "${actual%% *}" == "${digest}" ]] || fail "${asset} does not match ${checksum_asset}; retry the download"
+  elif [[ -n "${asset_digest}" ]]; then
+    log "verifying ${asset} against the SHA-256 digest reported by GitHub"
+    actual="$(sha256sum "${work}/${asset}")"
+    [[ "${actual%% *}" == "${asset_digest}" ]] \
+      || fail "${asset} does not match the sha256 digest reported for release ${version}; retry the download"
+  else
+    log "release ${version} publishes no checksum file and GitHub reports no sha256 digest; relying on HTTPS"
+  fi
   log "unpacking the verified ${asset} into ${work}/new"
   chmod 0700 "${work}/${asset}"
   mkdir "${work}/unpack"
