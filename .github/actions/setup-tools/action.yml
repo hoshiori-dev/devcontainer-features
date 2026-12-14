@@ -1,6 +1,7 @@
 # Installs the pinned toolchain CI jobs share: Deno always; just unless a job turns it off; the
 # devcontainer CLI and OpenSpec when a job asks for them. Versions are pinned here and only here for
-# CI; the dev container reads the OpenSpec pin here (see .agents/knowledge/github/checks.md).
+# CI; the dev container reads the OpenSpec pin here, and .agents/setup_environment.sh reads all
+# four tool pins here (see .agents/knowledge/github/checks.md).
 name: Set up repository tools
 description: Install Deno, just unless turned off, and on request the devcontainer CLI and OpenSpec.
 inputs:
@@ -30,7 +31,7 @@ runs:
     - name: Install OpenSpec
       if: inputs.openspec == 'true'
       shell: bash
-      # Same permissions as .devcontainer/setup.sh grants the local install. edge.openspec.dev is the one host Deno lets
+      # Same permissions as .devcontainer/setup.sh and .agents/setup_environment.sh grant the local install. edge.openspec.dev is the one host Deno lets
       # OpenSpec reach: its anonymous telemetry, which the scripts turn off with OPENSPEC_TELEMETRY=0. It stays allowed
       # so Deno never stops at a permission prompt. The update check (registry.npmjs.org) is off and not allowed.
       run: >-

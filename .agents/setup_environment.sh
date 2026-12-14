@@ -112,7 +112,7 @@ install_apt_packages() {
   uid="$(id -u)"
   if (( uid != 0 )); then
     command -v sudo >/dev/null 2>&1 || fail "sudo is required to install apt packages: ${missing_packages[*]}"
-    apt_prefix=(sudo)
+    apt_prefix=(sudo -n)
   fi
 
   "${apt_prefix[@]}" env DEBIAN_FRONTEND=noninteractive apt-get update
@@ -267,7 +267,8 @@ install_devcontainer_cli() {
   fi
 
   command -v npm >/dev/null 2>&1 || fail "npm is required to install @devcontainers/cli"
-  npm install --global --no-audit --no-fund "@devcontainers/cli@${devcontainer_version}"
+  mkdir -p "${HOME}/.local"
+  npm install --global --prefix "${HOME}/.local" --no-audit --no-fund "@devcontainers/cli@${devcontainer_version}"
 }
 
 install_openspec() {
