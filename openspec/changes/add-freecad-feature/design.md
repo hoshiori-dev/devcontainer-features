@@ -48,6 +48,20 @@ Research on 2026-11-25, needed only for this change. Everything was run on amd64
   0.3 GiB, and exited 1 because a few bundled sources do not compile; afterwards a root run importing Part, Mesh,
   Sketcher, Draft, and Import wrote nothing into the tree.
 
+Research update on 2026-12-14 (FreeCAD `26.3`, verified in a `debian:12` amd64 container):
+
+- **CalVer releases.** On 2026-12-03 FreeCAD switched to calendar versioning with three releases per year, publishing
+  `tag_name: "26.3"` (`draft: false`, `prerelease: false`, next release `27.1`, patch releases `26.3.1` etc.).
+- **No `-SHA256.txt` assets.** Starting with `26.3rc2` / `26.3`, upstream stopped publishing `-SHA256.txt` checksum
+  files (`26.3` publishes `FreeCAD_26.3-Linux-{x86_64,aarch64}.AppImage` and `.zsync` only). The GitHub Releases API
+  reports `assets[].digest` (`sha256:...`), which matched the downloaded `26.3` x86_64 AppImage (767 MiB).
+- **Unpacked layout and version string.** `FreeCAD_26.3-Linux-x86_64.AppImage --appimage-extract` unpacked to 2.8 GiB
+  with `usr/bin/freecad`, `usr/bin/freecadcmd`, `usr/bin/python` (Python 3.13.18 with `compileall`), and
+  `usr/ssl/cacert.pem` (mode `0664`). `usr/bin/freecadcmd --version` prints
+  `FreeCAD 26.3.0 Revision: 20261203 (Git shallow)` — three-part `.0` even though the release tag is `26.3`. `AppRun`
+  continues to export the same five core variables (`FONTCONFIG_FILE`, `FONTCONFIG_PATH`, `SSL_CERT_FILE`,
+  `GIT_SSL_CAINFO`, `QT_QPA_PLATFORM` defaulting to `xcb`) alongside optional portal, XKB, and XCursor defaults.
+
 ## Goals / Non-Goals
 
 **Constraints and invariants of this approach:**
@@ -55,8 +69,10 @@ Research on 2026-11-25, needed only for this change. Everything was run on amd64
 - One upstream: every request the feature makes goes to `api.github.com` for metadata or to
   `github.com/FreeCAD/FreeCAD/releases/download/` for assets, over HTTPS on every hop. Checked by download review of
   every `curl` call and by a fixture scenario whose `curl` stub records each request.
-- Verify before running: nothing from an AppImage is unpacked or executed before its digest matches its checksum file.
-  Checked by fixture scenarios for a missing checksum asset, a missing or duplicated entry, and a mismatch.
+- Verify before running: nothing from an AppImage is unpacked or executed before its digest matches its published
+  checksum file or (when no checksum file is listed by the release) the `sha256:` digest GitHub reports for the asset
+  when present. Checked by fixture scenarios for an unreachable, missing-entry, or duplicated checksum file, a
+  checksum-file mismatch, a GitHub `sha256:` digest match and mismatch, and an omitted platform digest.
 - A root-owned tree at `/opt/freecad`, two launchers, and a root-owned provenance marker inside the tree identify the
   active, feature-managed release. Checked by permission, conflict, and repeat-installation scenarios.
 - No run of FreeCAD changes the tree. Checked by comparing a manifest of the tree before and after root and remote-user
@@ -83,45 +99,56 @@ Research on 2026-11-25, needed only for this change. Everything was run on amd64
 
 ### Option interface
 
-| Name      | Type     | Default  | Enum / proposals                   | Meaning                                                                       |
-| --------- | -------- | -------- | ---------------------------------- | ----------------------------------------------------------------------------- |
-| `version` | `string` | `latest` | No enum; proposals `latest`, `1.1` | Newest stable release, newest stable release of a series, or an exact release |
+| Name      | Type     | Default  | Enum / proposals                           | Meaning                                                                       |
+| --------- | -------- | -------- | ------------------------------------------ | ----------------------------------------------------------------------------- |
+| `version` | `string` | `latest` | No enum; proposals `latest`, `26.3`, `1.1` | Newest stable release, newest stable release of a series, or an exact release |
 
-`latest` keeps the zero-configuration path useful and follows the collection's convention. A series follows patch
-releases within one line, which matters here because 1.1.4 fixed two file-handling vulnerabilities. An exact release
-gives reproducible builds. The floor is 1.1.0: from it on, asset and checksum names follow one pattern, while 1.0.2 uses
-another, and upstream states that every release before 1.1.4 carries the two vulnerabilities, so reaching further back
-would add a naming rule to serve releases upstream asks users to leave.
+`latest` keeps the zero-configuration path useful and follows the collection's convention. A series (`MAJOR.MINOR`)
+follows releases within one line — both a bare `MAJOR.MINOR` CalVer release such as `26.3` and subsequent patch releases
+such as `26.3.1` or `1.1.4` (which matters because `1.1.4` fixed two file-handling vulnerabilities). An exact release
+(`MAJOR.MINOR.PATCH`) gives reproducible builds. The floor is `1.1.0` (comparing `MAJOR.MINOR` as `MAJOR.MINOR.0`): from
+it on, asset names follow one pattern, while `1.0.2` uses `-conda-`, and upstream states that every release before
+`1.1.4` carries the two vulnerabilities, so reaching further back would add a naming rule to serve releases upstream
+asks users to leave.
 
-Rejected shapes: weekly builds, as a keyword or a `weekly-<date>` value, because they have no checksum file, so
-installing one would rest on TLS alone, and their asset names follow another pattern; the maintainer decided against
+Rejected shapes: weekly builds, as a keyword or a `weekly-<date>` value, because they are development snapshots whose
+asset names follow another pattern (`weekly-<date>`) and which carry no checksum file; the maintainer decided against
 them. A `gui` switch for the GUI libraries, because the maintainer decided they are always installed and they are small
-beside a 3.1 GiB tree. An option exposing the bundled Python, deferred by the maintainer. A leading `v`, because
+beside a 2.8–3.1 GiB tree. An option exposing the bundled Python, deferred by the maintainer. A leading `v`, because
 FreeCAD's tags and file names write versions without it. A URL override, because it would bypass the source rule.
 
 ### Release metadata
 
 Resolve through the three GitHub API URLs the spec names, unauthenticated, with `jq` reading the responses. An exact
 release reads its own release object; `latest` reads GitHub's latest release and then applies the same checks as an
-exact release (not a draft, not a pre-release, a plain-version tag, 1.1.0 or later), so a mislabeled release fails
-instead of installing. A series reads the listing 100 entries a page, up to a fixed bound of pages, keeps the stable
-releases whose tag belongs to the series, and sorts numerically; the bound is a constant in the script, and a series
-that would need more pages fails naming the bound. The asset is found in the release object by the spec's name pattern,
-anchored on the version and architecture, and must match exactly once; the `-py<DIGITS>` part is matched, not fixed,
-because the bundled Python version is upstream's to change.
+exact release (not a draft, not a pre-release, a plain two-part `MAJOR.MINOR` or three-part `MAJOR.MINOR.PATCH` tag,
+`1.1.0` or later), so a mislabeled release fails instead of installing. A series reads the listing 100 entries a page,
+up to a fixed bound of pages, keeps the stable releases whose tag is `MAJOR.MINOR` (counted as patch `0`) or
+`MAJOR.MINOR.<PATCH>`, and sorts numerically; the bound is a constant in the script, and a series that would need more
+pages fails naming the bound. When a two-part release `MAJOR.MINOR` is installed, `freecadcmd --version` may print
+`MAJOR.MINOR.0` (as `26.3` prints `26.3.0`), so version-output verification matches `MAJOR.MINOR` or `MAJOR.MINOR.0` for
+two-part tags while still recording the tag itself in the provenance marker.
+
+The asset is found in the release object by the spec's name pattern, anchored on the version and architecture, and must
+match exactly once; the `-py<DIGITS>` part is optional and matched, not fixed, because `26.3` drops it and the bundled
+Python version is upstream's to change. When the release lists `<NAME>-SHA256.txt`, downloading and verifying against it
+is mandatory; when the release lists no `<NAME>-SHA256.txt` (as in `26.3`), the feature checks `sha256sum` against the
+`sha256:` digest GitHub reports for that asset in `release.json` when present, and proceeds on TLS alone when GitHub
+reports no digest.
 
 Rejected: the `releases/latest` web redirect the single-binary features use, because a series still needs the listing
-and the asset name cannot be built from the version alone; GitHub's own asset digest in the API response, because the
-download rules allow using it but upstream's checksum file is the evidence they require; a `GITHUB_TOKEN` to raise the
-rate limit, because a build-time secret would end up in image layers, so a rate-limit response fails with the URL
-instead.
+and the asset name, checksum-file presence, and `asset.digest` all come from the API metadata; requiring GitHub's asset
+digest to be present, because `feature-authoring.md` allows using platform digests and forbids requiring them; a
+`GITHUB_TOKEN` to raise the rate limit, because a build-time secret would end up in image layers, so a rate-limit
+response fails with the URL instead.
 
 ### Unpacking and trust
 
-Verify the AppImage against its checksum file, then run it once with `--appimage-extract` in a staging directory and
-delete the file. This executes the AppImage's embedded runtime as root, after verification and before anything else from
-it; the spec states it. Normalize the unpacked tree to root ownership without group or world write access, because the
-build's ownership and modes come through as they are.
+Verify the AppImage against its published checksum file (or GitHub's reported `sha256:` asset digest when present and no
+checksum file is published), then run it once with `--appimage-extract` in a staging directory and delete the file. This
+executes the AppImage's embedded runtime as root, after verification and before anything else from it; the spec states
+it. Normalize the unpacked tree to root ownership without group or world write access, because the build's ownership and
+modes come through as they are.
 
 Rejected: `unsquashfs`, which would avoid running the runtime but needs the image's squashfs tools to support the
 AppImage's compression and the script to locate the filesystem inside the ELF file, and FreeCAD's own code runs as root
@@ -186,14 +213,17 @@ arm64 runner is its first test, and if it cannot be made to pass, the design ret
 quietly dropping the architecture.
 
 Real-release tests cover `latest`, the `1.1` series, and exact `1.1.0`, the floor; they never assert which release is
-newest. Local fixtures, with a `curl` stub serving recorded metadata and a small stand-in AppImage, cover a listing in
-mixed order with weekly builds, a mislabeled latest release, a rate-limit response, missing and ambiguous assets,
-checksum failures, and failed replacements. Architecture, distribution, and musl rejection run the installer on a
-supported image with a stubbed `uname`, a substituted `/etc/os-release`, and a stub musl loader, in one `fail_`
-scenario. The GUI scenario installs Xvfb in its script and bounds every `freecad` run with a timeout. Every job
-downloads about 0.8 GiB and needs about 4 GiB of disk, and the plan is one job per image, architecture, and scenario, so
-checks that share a preparation share a scenario and scenarios run on amd64 only unless a check is specific to arm64.
-Helpers stay in `test/freecad/`.
+newest. `duplicate.sh` installs the `1.1` series (`1.1.4`) followed by the default (`latest`, `26.3`), exercising live
+replacement on every compatibility image. Local fixtures, with a `curl` stub serving recorded metadata and a small
+stand-in AppImage, cover a listing in mixed order with weekly builds, two-part CalVer tags (`26.3` vs `26.3.1` series
+selection, `26.3.0` version output for tag `26.3`), `26.3rc3` rejection, a mislabeled latest release, a rate-limit
+response, missing and ambiguous assets, checksum-file failures, releases without `-SHA256.txt` (matching GitHub
+`sha256:` digest, mismatched digest, and absent digest), and failed replacements. Architecture, distribution, and musl
+rejection run the installer on a supported image with a stubbed `uname`, a substituted `/etc/os-release`, and a stub
+musl loader, in one `fail_` scenario. The GUI scenario installs Xvfb in its script and bounds every `freecad` run with a
+timeout. Every job downloads about 0.8 GiB and needs about 4 GiB of disk, and the plan is one job per image,
+architecture, and scenario, so checks that share a preparation share a scenario and scenarios run on amd64 only unless a
+check is specific to arm64. Helpers stay in `test/freecad/`.
 
 ### Documentation
 
@@ -206,18 +236,21 @@ under the user's home and its loss on rebuild without a volume, the bundled prog
 
 ## Risks / Trade-offs
 
-- [Same-release checksum] A compromise of the FreeCAD project's GitHub release is undetectable → the spec states the
-  TLS-alone trust; the collection accepts upstream compromise generally.
+- [TLS-only trust on `26.3`+ and same-release checksum] Starting with `26.3`, FreeCAD publishes no `-SHA256.txt`
+  checksum files and no Linux signatures, so the download relies on TLS alone (with GitHub's `asset.digest` checked when
+  present to catch corrupted or truncated downloads); for older releases that publish `-SHA256.txt`, both files come
+  from the same GitHub release. In both cases a compromise of the FreeCAD project's GitHub release is undetectable → the
+  spec states the TLS-alone trust; the collection accepts upstream compromise generally.
 - [Asset naming] A new series may rename its assets again, as 1.1 did → the pattern match fails naming the release and
   the missing asset instead of guessing; earlier releases keep working, and widening the pattern is a spec change.
 - [API rate limit] Unauthenticated GitHub API calls are limited per address, and a shared build host can exhaust them →
   installation fails naming the URL; one to three calls per build keeps the use small.
-- [Size] About 3.4 GiB of FreeCAD with bytecode per image, plus Mesa with LLVM (not measured); a build needs roughly
-  twice that for a moment → NOTES states it.
+- [Size] About 3.4 GiB of FreeCAD with bytecode per image (2.8 GiB unpacked for `26.3`), plus Mesa with LLVM (not
+  measured); a build needs roughly twice that for a moment → NOTES states it.
 - [arm64 untested in research] The aarch64 build or its package set may behave differently → CI decides; see Platform
   and test bounds.
 - [Uncompilable sources] A few bundled sources do not compile, so a module among them still writes nothing but is
   recompiled per start → the unchanged-tree check covers the workbenches named in the spec's scenario, not every module.
 - [GUI without GPU] llvmpipe renders slowly on large models → NOTES says so; GPU passthrough is out of scope.
-- [End of the 1.1 series] `latest` will move to the next series when upstream releases it → a consumer who needs 1.1
-  pins the series.
+- [CalVer series transitions] `latest` advances across CalVer series (`26.3` → `27.1`) when upstream releases a new
+  cycle → a consumer who needs `1.1` or `26.3` pins that series.

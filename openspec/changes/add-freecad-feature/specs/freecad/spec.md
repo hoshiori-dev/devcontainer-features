@@ -20,9 +20,9 @@ Upstream sources:
 
 ### Requirement: Option version
 
-The feature SHALL accept the option `version` as declared here: `latest` selects the newest stable release at install
-time, `MAJOR.MINOR` the newest stable release of that series, and `MAJOR.MINOR.PATCH` exactly that release, each 1.1.0
-or later, and any other value fails before downloads or package installation.
+The feature SHALL accept `version` as declared here: `latest` selects the newest stable release, `MAJOR.MINOR` the
+newest stable release of that series (treating a bare `MAJOR.MINOR` release as patch `0`), and `MAJOR.MINOR.PATCH` that
+exact release, each `1.1.0` or later; any other value fails before downloads or package installation.
 
 | Field   | Value      |
 | ------- | ---------- |
@@ -36,37 +36,50 @@ or later, and any other value fails before downloads or package installation.
 
 #### Scenario: Release series
 
-- **WHEN** `version` names a series such as `1.1`
-- **THEN** FreeCAD reports the newest stable release of that series resolved during that installation
+- **WHEN** `version` names a series such as `1.1` or `26.3`
+- **THEN** FreeCAD reports the newest stable release of that series resolved during that installation (the bare
+  `MAJOR.MINOR` release when no patch release exists, or the highest `MAJOR.MINOR.PATCH` release)
 
 #### Scenario: Exact release
 
-- **WHEN** `version` names a published stable release, 1.1.0 or later
+- **WHEN** `version` names a published `MAJOR.MINOR.PATCH` stable release, 1.1.0 or later
 - **THEN** FreeCAD reports exactly that release
+
+#### Scenario: Two-part release output
+
+- **WHEN** the selected release has a two-part tag `MAJOR.MINOR` and `freecadcmd --version` reports `MAJOR.MINOR` or
+  `MAJOR.MINOR.0`
+- **THEN** the installation accepts and reports it as that release
 
 #### Scenario: Invalid version
 
-- **WHEN** `version` is empty, carries a prefix or suffix such as `v1.1.4` or `1.1.4-rc1`, names a weekly build such as
-  `weekly-2026.11.25`, names a release older than 1.1.0, or is another unsupported value
+- **WHEN** `version` is empty, carries a prefix or suffix such as `v1.1.4`, `1.1.4-rc1`, or `26.3rc3`, names a weekly
+  build such as `weekly-2026.11.25`, names a release older than 1.1.0, or is another unsupported value
 - **THEN** installation fails naming the value and the accepted forms before downloading or installing packages
 
 #### Scenario: Unavailable release
 
 - **WHEN** the requested series has no stable release, or the requested release does not exist, is a draft or a
-  pre-release, or has no AppImage or no checksum file for the image's architecture
+  pre-release, or has no AppImage for the image's architecture
 - **THEN** installation fails naming the release or series and what is missing
 
 ### Requirement: Release resolution
 
 The feature SHALL resolve `latest` from `https://api.github.com/repos/FreeCAD/FreeCAD/releases/latest`, an exact release
-from `https://api.github.com/repos/FreeCAD/FreeCAD/releases/tags/<VERSION>`, and a series from the listing
-`https://api.github.com/repos/FreeCAD/FreeCAD/releases`, comparing versions numerically. Release metadata is trusted
-through TLS alone because GitHub does not sign these responses.
+from `https://api.github.com/repos/FreeCAD/FreeCAD/releases/tags/<VERSION>`, and a series from
+`https://api.github.com/repos/FreeCAD/FreeCAD/releases`, counting `MAJOR.MINOR` as patch `0` and comparing numerically.
+Release metadata is trusted through TLS alone because GitHub does not sign responses.
 
 #### Scenario: Numeric selection
 
 - **WHEN** a series is resolved from a listing that holds its releases in any order
-- **THEN** the numerically highest stable release of the series is selected, for example 1.1.10 over 1.1.9
+- **THEN** the numerically highest stable release of the series is selected, for example `1.1.10` over `1.1.9` and
+  `26.3.1` over `26.3`
+
+#### Scenario: Bare series release
+
+- **WHEN** a series such as `26.3` has a bare `26.3` stable release and no `26.3.<PATCH>` stable release
+- **THEN** the `26.3` release is selected
 
 #### Scenario: Metadata unavailable
 
@@ -75,12 +88,14 @@ through TLS alone because GitHub does not sign these responses.
 
 ### Requirement: Stable releases only
 
-The feature SHALL count only a release that is neither a draft nor a pre-release and whose tag is the plain version, so
-that weekly builds and other pre-releases are never installed, whichever way the release was selected.
+The feature SHALL count only a release that is neither a draft nor a pre-release and whose tag is a plain two-part
+`MAJOR.MINOR` or three-part `MAJOR.MINOR.PATCH` version (non-negative integers without leading zeros, no prefix or
+suffix), `1.1.0` or later (treating `MAJOR.MINOR` as `MAJOR.MINOR.0`), so that weekly builds, release candidates, and
+other pre-releases are never installed, whichever way the release was selected.
 
 #### Scenario: Pre-releases in the listing
 
-- **WHEN** the listing holds weekly builds or other pre-releases newer than every stable release
+- **WHEN** the listing holds weekly builds or other pre-releases (such as `26.3rc3`) newer than every stable release
 - **THEN** none of them is selected
 
 #### Scenario: Unexpected latest release
@@ -92,48 +107,56 @@ that weekly builds and other pre-releases are never installed, whichever way the
 ### Requirement: Release asset
 
 The feature SHALL take from the selected release the single asset named `FreeCAD_<VERSION>-Linux-<ARCH>.AppImage` or
-`FreeCAD_<VERSION>-Linux-<ARCH>-py<DIGITS>.AppImage`, where `<ARCH>` is `x86_64` or `aarch64`, and its checksum file,
-the asset `<NAME>-SHA256.txt` of the same release.
+`FreeCAD_<VERSION>-Linux-<ARCH>-py<DIGITS>.AppImage`, where `<ARCH>` is `x86_64` or `aarch64`, and, when the release
+lists `<NAME>-SHA256.txt`, that checksum file too.
 
 #### Scenario: Matching asset
 
-- **WHEN** the release holds exactly one AppImage for the image's architecture and its checksum file
-- **THEN** that pair is selected, whatever Python version its name carries
+- **WHEN** the release holds exactly one AppImage for the image's architecture, with or without `<NAME>-SHA256.txt`
+- **THEN** that AppImage (and its checksum file when present) is selected, whatever Python version its name carries
 
 #### Scenario: Ambiguous or missing asset
 
-- **WHEN** the release has no AppImage for the architecture, more than one, or no checksum file for it
-- **THEN** installation fails naming the release and what is missing, without downloading an AppImage
+- **WHEN** the release has no AppImage for the architecture or more than one
+- **THEN** installation fails naming the release and what is missing or ambiguous, without downloading an AppImage
 
 ### Requirement: Verified official AppImage
 
-The feature SHALL download the AppImage and its checksum file from
-`https://github.com/FreeCAD/FreeCAD/releases/download/<VERSION>/` and verify the AppImage's SHA-256 against the checksum
-file before unpacking or running it. Downloads SHALL use HTTPS on every hop, including GitHub's redirect to its release
-asset host.
+The feature SHALL download the AppImage and any listed `<NAME>-SHA256.txt` from
+`https://github.com/FreeCAD/FreeCAD/releases/download/<VERSION>/` over HTTPS on every hop. Before unpacking or running
+it, the AppImage's SHA-256 SHALL match the single entry in `<NAME>-SHA256.txt` when listed, or otherwise the `sha256:`
+digest GitHub reports when present, without requiring one.
 
 #### Scenario: Verified AppImage
 
-- **WHEN** the AppImage's digest matches the single entry for its name in its checksum file
+- **WHEN** the release lists `<NAME>-SHA256.txt` and the AppImage's SHA-256 matches its single entry, or the release
+  lists no checksum file and the AppImage's SHA-256 matches the `sha256:` digest GitHub reports for the asset
 - **THEN** only that verified AppImage supplies the installation
 
 #### Scenario: Verification failure
 
-- **WHEN** a download fails, the checksum file holds no entry or more than one for the AppImage, or the digest differs
+- **WHEN** a download fails, a listed checksum file holds no entry or more than one for the AppImage, or the AppImage's
+  digest differs from the checksum file or (when no checksum file is listed) from the `sha256:` digest GitHub reports
 - **THEN** installation fails before unpacking or running anything from the AppImage and leaves any managed installation
   unchanged
 
+#### Scenario: No checksum file and no platform digest
+
+- **WHEN** the release lists no `<NAME>-SHA256.txt` and GitHub reports no `sha256:` digest for the AppImage
+- **THEN** installation continues with the HTTPS-downloaded AppImage
+
 ### Requirement: Checksum trust
 
-The checksum file SHALL be trusted through TLS alone. FreeCAD publishes no signature for its Linux AppImages or their
-checksum files, and both are assets of the same GitHub release, so verification detects a corrupted or truncated
-download but not a compromise of the FreeCAD project's release. No certificate or checksum check SHALL be disabled, and
-the feature SHALL embed no checksum tied to a particular release.
+Verification SHALL be trusted through TLS alone, an accepted risk because GitHub Releases is FreeCAD's only official
+Linux source and Linux builds lack signatures (and `-SHA256.txt` from `26.3` on); GitHub's optional asset digest only
+catches transfer corruption, not release compromise. No certificate or digest check SHALL be disabled, and no
+per-version checksum SHALL be embedded.
 
 #### Scenario: Integrity source
 
 - **WHEN** any release is installed
-- **THEN** the only integrity evidence is that release's checksum file, fetched at install time
+- **THEN** the only integrity evidence is that release's checksum file (when published) or the `sha256:` digest GitHub
+  reports for the asset (when present), obtained at install time
 
 ### Requirement: Unpacked installation
 
