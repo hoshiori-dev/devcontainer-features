@@ -51,6 +51,9 @@ This feature installs `mise` itself and installs no dev tools at build time. Ins
 }
 ```
 
+A workspace `mise.toml` or `.tool-versions` must be trusted with `mise trust` before `mise install` runs
+non-interactively (see [User configuration and trust](#user-configuration-and-trust)).
+
 Tools that compile from source at runtime (for example via `mise install` for Python, Ruby, Erlang, or Rust/Cargo
 backends) require compilers, headers, or libraries (`build-essential`, `pkg-config`, `libssl-dev`, etc.) in the image.
 Add the OS package or Dev Container Feature those tools require in `devcontainer.json`.

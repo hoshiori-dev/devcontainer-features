@@ -250,15 +250,9 @@ usermod -aG mise mise_other
 check "reject existing group mise owned by another account before network" \
   run_expect_fail "conflict on existing group mise" 0 _REMOTE_USER="mise_u1"
 gpasswd -d mise_other mise >/dev/null
-primary_group_rejected() {
-  useradd -m -g mise mise_primary
-  if env PATH="${FIXTURE_DIR}/bin:${PATH}" _REMOTE_USER=mise_primary "${installer}" >"${FIXTURE_DIR}/grp.out" 2>&1; then
-    return 1
-  fi
-  grep -q "primary group" "${FIXTURE_DIR}/grp.out"
-}
-
-check "reject existing group mise as primary group before network" primary_group_rejected
+useradd -m -g mise mise_primary
+check "reject existing group mise as primary group before network" \
+  run_expect_fail "primary group" 0 _REMOTE_USER="mise_primary"
 userdel -r mise_primary 2>/dev/null || userdel mise_primary
 groupdel mise
 
@@ -311,6 +305,9 @@ check "fail on latest redirect outside github.com/jdx/mise/releases/tag/" \
 printf 'https://github.com/jdx/mise/releases/tag/2026.11.16\n' >"${FIXTURE_DIR}/latest_redirect"
 check "fail on latest redirect without leading v" \
   run_expect_fail "vYYYY\.M\.PATCH" 1 VERSION="latest"
+printf 'https://github.com/jdx/mise/releases/tag/vv2026.11.16\n' >"${FIXTURE_DIR}/latest_redirect"
+check "fail on latest redirect with double leading v" \
+  run_expect_fail "valid CalVer" 1 VERSION="latest"
 printf 'https://github.com/jdx/mise/releases/tag/v2026.8.9\n' >"${FIXTURE_DIR}/latest_redirect"
 check "fail on latest redirect below 2026.9.0" \
   run_expect_fail "below minimum 2026\.9\.0" 1 VERSION="latest"

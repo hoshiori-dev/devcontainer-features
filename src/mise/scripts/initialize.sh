@@ -22,13 +22,13 @@ volume_fits() {
     return $?
   fi
   volume_fits_listing="$(LC_ALL=C ls -lnARb "${VOLUME_DIR}" 2>/dev/null)" || return 1
-  if printf '%s\n' "${volume_fits_listing}" | awk -v uid="${volume_fits_uid}" '
-    /^[-bcdlps]/ && $3 != uid { found = 1; exit }
-    END { exit(found ? 0 : 1) }
-  '; then
-    return 1
-  fi
-  return 0
+  # Deliberate deviation from shell-style.md (pipeline status): awk is the deciding command and reads all input;
+  # returning its status directly fails closed (triggers repair) if awk itself fails.
+  printf '%s\n' "${volume_fits_listing}" \
+    | awk -v uid="${volume_fits_uid}" '
+      /^[-bcdlps]/ && $3 != uid { found = 1; exit }
+      END { exit(found ? 1 : 0) }
+    '
 }
 
 # Repairs ownership inside VOLUME_DIR for non-root UID $1 when volume_fits fails, using passwordless sudo without

@@ -238,12 +238,14 @@ detect_platform() {
             "C library requirement is glibc >= ${MIN_GLIBC_MAJOR}.${MIN_GLIBC_MINOR} or musl"
           ;;
       esac
-      case "${detect_platform_major}${detect_platform_minor}" in
-        '' | *[!0-9]*)
-          fail "cannot parse glibc version from \"${detect_platform_glibc}\";" \
-            "C library requirement is glibc >= ${MIN_GLIBC_MAJOR}.${MIN_GLIBC_MINOR} or musl"
-          ;;
-      esac
+      for detect_platform_part in "${detect_platform_major}" "${detect_platform_minor}"; do
+        case "${detect_platform_part}" in
+          '' | *[!0-9]*)
+            fail "cannot parse glibc version from \"${detect_platform_glibc}\";" \
+              "C library requirement is glibc >= ${MIN_GLIBC_MAJOR}.${MIN_GLIBC_MINOR} or musl"
+            ;;
+        esac
+      done
       if [ "${detect_platform_major}" -lt "${MIN_GLIBC_MAJOR}" ] \
         || { [ "${detect_platform_major}" -eq "${MIN_GLIBC_MAJOR}" ] \
           && [ "${detect_platform_minor}" -lt "${MIN_GLIBC_MINOR}" ]; }; then
@@ -294,10 +296,12 @@ check_remote_user_and_group() {
     command -v groupadd >/dev/null 2>&1 || fail "cannot create group ${GROUP}: groupadd is missing"
   fi
 
-  check_group_gids="$(id -G "${REMOTE_USER}")"
-  case " ${check_group_gids} " in
-    *" ${mise_gid} "*) [ -n "${mise_gid}" ] && return 0 ;;
-  esac
+  if [ -n "${mise_gid}" ]; then
+    check_group_gids="$(id -G "${REMOTE_USER}")"
+    case " ${check_group_gids} " in
+      *" ${mise_gid} "*) return 0 ;;
+    esac
+  fi
   if [ "${pm}" = "apk" ]; then
     command -v addgroup >/dev/null 2>&1 || fail "cannot add \"${REMOTE_USER}\" to group ${GROUP}: addgroup is missing"
   else
@@ -483,7 +487,7 @@ resolve_release() {
       fail "${RELEASES_URL}/latest redirected to \"${resolve_location}\", which names no vYYYY.M.PATCH tag"
       ;;
   esac
-  if ! version="$(normalize_version "${resolve_tag#v}")"; then
+  if ! version="$(normalize_version "${resolve_tag}")"; then
     fail "${RELEASES_URL}/latest redirected to \"${resolve_location}\", which names no valid CalVer release"
   fi
   if ! version_at_least "${version}" "${MIN_VERSION}"; then
@@ -826,6 +830,7 @@ commit_install() {
 }
 
 main() {
+  umask 022
   trap cleanup EXIT
   validate_options
   detect_platform
