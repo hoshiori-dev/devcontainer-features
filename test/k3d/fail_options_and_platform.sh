@@ -252,6 +252,15 @@ check_same_version_skips_download() {
 }
 check "same version twice keeps /usr/local/bin/k3d untouched with zero downloads" check_same_version_skips_download
 
+check_valid_wildcard_ports_accepted() {
+  reset_serve
+  env PATH="${FIXTURE_DIR}/bin:${PATH}" VERSION="${installed_ver}" \
+    PORTS='8080:80@server:*,8443:443@agent:*' "${installer}" >/dev/null
+  config_has ports '8080:80@server:*,8443:443@agent:*' \
+    && [ ! -s "${FIXTURE_DIR}/requests" ]
+}
+check "wildcard @server:* and @agent:* ports are accepted" check_valid_wildcard_ports_accepted
+
 check_corrupt_binary_replaced() {
   reset_serve
   base_serve="${FIXTURE_DIR}/serve/github.com/k3d-io/k3d/releases/download/v${installed_ver}"

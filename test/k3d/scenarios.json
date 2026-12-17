@@ -69,7 +69,9 @@
         "minikube": "none",
         "helm": "none"
       },
-      "k3d": {}
+      "k3d": {
+        "clusterMode": "off"
+      }
     }
   }
 }

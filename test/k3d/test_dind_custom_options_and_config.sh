@@ -68,4 +68,32 @@ YAML
 }
 check "DEVCONTAINER_K3D_CONFIG_FILE uses --config instead of synthesizing option flags" custom_config_overrides_options
 
+custom_config_expands_env_and_comments() {
+  local cfg_dir installer installed_ver
+  installer="$(cd "$(dirname "$0")" && pwd)/_feature/install.sh"
+  installed_ver="$(k3d --version | sed -n '1s/^k3d version v//p')"
+  sudo -n env VERSION="${installed_ver}" CLUSTERNAME="" "${installer}" >/dev/null
+  cfg_dir="$(mktemp -d)"
+  cat >"${cfg_dir}/k3d-env.yaml" <<'YAML'
+apiVersion: k3d.io/v1alpha5
+kind: Simple
+metadata: # cluster metadata comment
+  name: ${TEST_K3D_CLUSTER} # inline comment
+network: # comment-only empty value
+servers: 1
+agents: 0
+YAML
+  TEST_K3D_CLUSTER="env-dev" DEVCONTAINER_K3D_CONFIG_FILE="${cfg_dir}/k3d-env.yaml" \
+    /usr/local/share/k3d-feature/start.sh
+  k3d cluster list --no-headers | awk '$1 == "env-dev" { found=1 } END { exit !found }'
+  kubectl wait --for=condition=Ready node --all --timeout=120s
+  TEST_K3D_CLUSTER="env-dev" DEVCONTAINER_K3D_CONFIG_FILE="${cfg_dir}/k3d-env.yaml" k3d-reset --delete-only
+  rm -rf "${cfg_dir}"
+  if k3d cluster list --no-headers | awk '$1 == "env-dev" { found=1 } END { exit !found }'; then
+    return 1
+  fi
+}
+check "DEVCONTAINER_K3D_CONFIG_FILE expands env vars and handles inline YAML comments" \
+  custom_config_expands_env_and_comments
+
 reportResults

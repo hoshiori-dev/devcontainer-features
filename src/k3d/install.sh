@@ -317,7 +317,7 @@ validate_options() {
         ;;
     esac
     case "${PORTS}" in
-      *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:/@,-]*)
+      *[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.:/@,*-]*)
         fail "option ports contains whitespace or unsupported characters in \"${PORTS}\""
         ;;
     esac

@@ -58,18 +58,20 @@ resume_stopped_cluster() {
 check "start.sh resumes a stopped cluster and keeps workloads" resume_stopped_cluster
 
 reset_rebuilds_clean() {
-  k3d-reset \
+  KUBECONFIG="${HOME}/.kube/config" k3d-reset \
     && kubectl wait --for=condition=Ready node --all --timeout=120s \
     && ! kubectl get configmap k3d-feature-keep >/dev/null 2>&1 \
     && sentinel_unchanged
 }
-check "k3d-reset rebuilds a fresh clean cluster and keeps user .kube/config untouched" reset_rebuilds_clean
+check "k3d-reset rebuilds a fresh clean cluster and keeps overridden user .kube/config untouched" reset_rebuilds_clean
 
 delete_only_removes_all() {
-  k3d-reset --delete-only \
+  env -u KUBECONFIG k3d-reset --delete-only \
     && ! cluster_dev_listed \
-    && [[ ! -e "${KUBECONFIG_PATH}" ]]
+    && [[ ! -e "${KUBECONFIG_PATH}" ]] \
+    && sentinel_unchanged
 }
-check "k3d-reset --delete-only deletes cluster and removes kubeconfig" delete_only_removes_all
+check "k3d-reset --delete-only deletes cluster, removes kubeconfig, and leaves unset KUBECONFIG untouched" \
+  delete_only_removes_all
 
 reportResults

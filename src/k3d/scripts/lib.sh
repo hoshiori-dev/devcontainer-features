@@ -96,22 +96,30 @@ repair_state_dir() {
   [ "$(id -u)" = "0" ] || fail "state repair requires root privileges"
   case "${repair_state_dir_uid}" in '' | *[!0-9]*) fail "invalid UID \"${repair_state_dir_uid}\"" ;; esac
   case "${repair_state_dir_gid}" in '' | *[!0-9]*) fail "invalid GID \"${repair_state_dir_gid}\"" ;; esac
+  if [ -n "${SUDO_UID-}" ]; then
+    if [ "${repair_state_dir_uid}" != "${SUDO_UID}" ] || [ "${repair_state_dir_gid}" != "${SUDO_GID-}" ]; then
+      fail "state repair UID/GID must match invoking sudo caller"
+    fi
+  fi
   if [ -L "${STATE_DIR}" ]; then fail "${STATE_DIR} is a symlink; resolve state directory manually"; fi
   if [ -e "${STATE_DIR}" ] && [ ! -d "${STATE_DIR}" ]; then
     fail "${STATE_DIR} exists and is not a directory"
   fi
+  # Lock directory ownership to root first so a non-root process cannot swap entries during file repair.
   mkdir -p "${STATE_DIR}"
-  chown "${repair_state_dir_uid}:${repair_state_dir_gid}" "${STATE_DIR}"
+  chown -h 0:0 "${STATE_DIR}"
   chmod 0700 "${STATE_DIR}"
   for repair_state_dir_file in "${CLUSTER_ID_FILE}" "${KUBECONFIG_FILE}"; do
     if [ -L "${repair_state_dir_file}" ]; then
       fail "${repair_state_dir_file} is a symlink; resolve it manually"
     fi
     if [ -f "${repair_state_dir_file}" ]; then
-      chown "${repair_state_dir_uid}:${repair_state_dir_gid}" "${repair_state_dir_file}"
+      chown -h "${repair_state_dir_uid}:${repair_state_dir_gid}" "${repair_state_dir_file}"
       chmod 0600 "${repair_state_dir_file}"
     fi
   done
+  chown -h "${repair_state_dir_uid}:${repair_state_dir_gid}" "${STATE_DIR}"
+  chmod 0700 "${STATE_DIR}"
 }
 
 # Ensures STATE_DIR belongs to the invoking user with mode 0700 (using sudo -n only when repair is needed) and
@@ -210,18 +218,56 @@ resolve_custom_config() {
   esac
 
   resolve_custom_config_parsed="$(awk '
+    function expand_env(s,    out, pos, rest, ch, name, end_idx) {
+      out = ""
+      while ((pos = index(s, "$")) > 0) {
+        out = out substr(s, 1, pos - 1)
+        rest = substr(s, pos + 1)
+        ch = substr(rest, 1, 1)
+        if (ch == "$") {
+          out = out "$"
+          s = substr(rest, 2)
+        } else if (ch == "{") {
+          end_idx = index(rest, "}")
+          if (end_idx > 2) {
+            name = substr(rest, 2, end_idx - 2)
+            if (name in ENVIRON) out = out ENVIRON[name]
+            s = substr(rest, end_idx + 1)
+          } else {
+            out = out "${"
+            s = substr(rest, 2)
+          }
+        } else if (match(rest, /^[A-Za-z_][A-Za-z0-9_]*/)) {
+          name = substr(rest, 1, RLENGTH)
+          if (name in ENVIRON) out = out ENVIRON[name]
+          s = substr(rest, RLENGTH + 1)
+        } else {
+          out = out "$"
+          s = rest
+        }
+      }
+      return out s
+    }
     function clean(s) {
       sub(/\r$/, "", s)
       sub(/^[ \t]+/, "", s)
+      if (s ~ /^"/) {
+        sub(/^"/, "", s)
+        sub(/".*$/, "", s)
+        return s
+      }
+      if (s ~ /^'\''/) {
+        sub(/^'\''/, "", s)
+        sub(/'\''.*$/, "", s)
+        return s
+      }
+      sub(/^#.*$/, "", s)
       sub(/[ \t]+#.*$/, "", s)
       sub(/[ \t]+$/, "", s)
-      if ((s ~ /^".*"$/) || (s ~ /^'\''.*'\''$/)) {
-        s = substr(s, 2, length(s) - 2)
-      }
       return s
     }
     {
-      line = $0
+      line = expand_env($0)
       sub(/\r$/, "", line)
       if (line ~ /^[ \t]*$/ || line ~ /^[ \t]*#/) next
       match(line, /^[ ]*/)
@@ -229,8 +275,8 @@ resolve_custom_config() {
       trimmed = substr(line, indent + 1)
       if (indent == 0) {
         section = ""
-        if (trimmed ~ /^metadata:[ \t]*$/) { section = "metadata"; next }
-        if (trimmed ~ /^kubeAPI:[ \t]*$/) { section = "kubeAPI"; next }
+        if (trimmed ~ /^metadata:[ \t]*(#.*)?$/) { section = "metadata"; next }
+        if (trimmed ~ /^kubeAPI:[ \t]*(#.*)?$/) { section = "kubeAPI"; next }
         if (trimmed ~ /^network:[ \t]*/) {
           val = substr(trimmed, index(trimmed, ":") + 1)
           network = clean(val)
@@ -443,9 +489,16 @@ host_docker_internal_resolves() {
   ' /etc/hosts 2>/dev/null
 }
 
+# Succeeds when host-gateway TLS SAN and kubeconfig rewriting apply (DooD bridge, or remote without kubeAPI.host).
+uses_host_gateway() {
+  [ "${cfg_dood_networking}" = "host-gateway" ] || return 1
+  if [ "${runtime_topology}" = "dood-bridge" ]; then return 0; fi
+  [ "${runtime_topology}" = "remote" ] && [ -z "${config_kubeapi_host}" ]
+}
+
 # Checks DooD and remote DOCKER_HOST preconditions before creating or modifying any cluster.
 check_dood_preconditions() {
-  if [ "${runtime_topology}" = "dood-bridge" ] && [ "${cfg_dood_networking}" = "host-gateway" ]; then
+  if uses_host_gateway; then
     host_docker_internal_resolves \
       || fail "doodNetworking is host-gateway but host.docker.internal does not resolve;" \
         "add \"runArgs\": [\"--add-host=host.docker.internal:host-gateway\"] to devcontainer.json"
@@ -460,7 +513,9 @@ check_dood_preconditions() {
 
 # Creates or starts the managed k3d cluster, preserving workloads when already running.
 ensure_cluster() {
-  ensure_cluster_line="$("${K3D_BIN}" cluster list --no-headers 2>/dev/null \
+  ensure_cluster_list="$(KUBECONFIG="${KUBECONFIG_FILE}" "${K3D_BIN}" cluster list --no-headers)" \
+    || fail "failed to list k3d clusters"
+  ensure_cluster_line="$(printf '%s\n' "${ensure_cluster_list}" \
     | awk -v target="${cluster_name}" '$1 == target { print $1 " " $2 " " $3 " " $4; exit }')"
 
   if [ -n "${ensure_cluster_line}" ]; then
@@ -482,7 +537,7 @@ ensure_cluster() {
     fi
     if [ "${ensure_cluster_needs_start}" = "true" ]; then
       log "starting stopped k3d cluster \"${cluster_name}\""
-      "${K3D_BIN}" cluster start "${cluster_name}" --wait \
+      KUBECONFIG="${KUBECONFIG_FILE}" "${K3D_BIN}" cluster start "${cluster_name}" --wait \
         || fail "failed to start k3d cluster \"${cluster_name}\""
     else
       log "k3d cluster \"${cluster_name}\" is already running; preserving workloads"
@@ -495,14 +550,15 @@ ensure_cluster() {
     if [ -n "${cfg_cluster_name}" ] || [ -z "${config_metadata_name}" ]; then
       set -- "$@" "${cluster_name}"
     fi
-    set -- "$@" --config "${custom_config}" --wait --kubeconfig-update-default=false
+    set -- "$@" --config "${custom_config}" --wait --kubeconfig-update-default=false \
+      --kubeconfig-switch-context=false
     if [ "${runtime_topology}" = "dood-bridge" ] && [ "${cfg_dood_networking}" != "host-gateway" ] \
       && [ -n "${dood_shared_network}" ] && [ -z "${config_network}" ]; then
       set -- "$@" --network "${dood_shared_network}"
     fi
   else
     set -- "$@" "${cluster_name}" --servers "${cfg_servers}" --agents "${cfg_agents}" \
-      --wait --kubeconfig-update-default=false
+      --wait --kubeconfig-update-default=false --kubeconfig-switch-context=false
     if [ -n "${cfg_k3s_image}" ]; then
       set -- "$@" --image "${cfg_k3s_image}"
     fi
@@ -535,12 +591,12 @@ ensure_cluster() {
     fi
   fi
 
-  if [ "${runtime_topology}" = "dood-bridge" ] && [ "${cfg_dood_networking}" = "host-gateway" ]; then
+  if uses_host_gateway; then
     set -- "$@" --k3s-arg "--tls-san=host.docker.internal@server:*"
   fi
 
   log "creating k3d cluster \"${cluster_name}\" (${runtime_topology})"
-  "${K3D_BIN}" cluster create "$@" \
+  KUBECONFIG="${KUBECONFIG_FILE}" "${K3D_BIN}" cluster create "$@" \
     || fail "failed to create k3d cluster \"${cluster_name}\""
 }
 
@@ -579,7 +635,7 @@ connect_dood_network() {
 
 # Writes KUBECONFIG_FILE atomically (mode 0600) with the topology-appropriate endpoint and verifies /readyz over TLS.
 write_and_verify_kubeconfig() {
-  write_and_verify_kubeconfig_raw="$("${K3D_BIN}" kubeconfig get "${cluster_name}")" \
+  write_and_verify_kubeconfig_raw="$(KUBECONFIG="${KUBECONFIG_FILE}" "${K3D_BIN}" kubeconfig get "${cluster_name}")" \
     || fail "failed to export kubeconfig for cluster \"${cluster_name}\""
 
   write_and_verify_kubeconfig_server="$(printf '%s\n' "${write_and_verify_kubeconfig_raw}" \
@@ -595,7 +651,7 @@ write_and_verify_kubeconfig() {
         write_and_verify_kubeconfig_new_server="https://127.0.0.1:${write_and_verify_kubeconfig_port}"
         ;;
     esac
-  elif [ "${runtime_topology}" = "dood-bridge" ] && [ "${cfg_dood_networking}" = "host-gateway" ]; then
+  elif uses_host_gateway; then
     write_and_verify_kubeconfig_port="${write_and_verify_kubeconfig_server##*:}"
     write_and_verify_kubeconfig_port="${write_and_verify_kubeconfig_port%%/*}"
     case "${write_and_verify_kubeconfig_port}" in
@@ -685,10 +741,13 @@ teardown_cluster() {
     set +f
   fi
 
-  if "${K3D_BIN}" cluster list --no-headers 2>/dev/null \
+  teardown_cluster_list="$(KUBECONFIG="${KUBECONFIG_FILE}" "${K3D_BIN}" cluster list --no-headers)" \
+    || fail "failed to list k3d clusters"
+  if printf '%s\n' "${teardown_cluster_list}" \
     | awk -v target="${cluster_name}" '$1 == target { found=1 } END { exit !found }'; then
     log "deleting k3d cluster \"${cluster_name}\""
-    "${K3D_BIN}" cluster delete "${cluster_name}" \
+    # Pin KUBECONFIG so k3d cluster delete never modifies ~/.kube/config or a remoteEnv override.
+    KUBECONFIG="${KUBECONFIG_FILE}" "${K3D_BIN}" cluster delete "${cluster_name}" \
       || fail "failed to delete k3d cluster \"${cluster_name}\""
   else
     log "k3d cluster \"${cluster_name}\" does not exist; nothing to delete"
