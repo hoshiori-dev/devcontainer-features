@@ -1,0 +1,41 @@
+{
+  "test_version_floor": {
+    "image": "alpine:3.24",
+    "features": {
+      "mise": {
+        "version": "v2026.9.0"
+      }
+    }
+  },
+  "test_activate_shell_disabled": {
+    "image": "mcr.microsoft.com/devcontainers/base:ubuntu24.04",
+    "remoteUser": "vscode",
+    "features": {
+      "mise": {
+        "activateShell": false
+      }
+    }
+  },
+  "test_changed_uid": {
+    "build": {
+      "dockerfile": "Dockerfile"
+    },
+    "remoteUser": "developer",
+    "features": {
+      "mise": {}
+    }
+  },
+  "test_repair_volume": {
+    "image": "mcr.microsoft.com/devcontainers/base:ubuntu24.04",
+    "remoteUser": "vscode",
+    "features": {
+      "mise": {}
+    }
+  },
+  "fail_contract": {
+    "image": "debian:12",
+    "features": {
+      "mise": {}
+    }
+  }
+}
