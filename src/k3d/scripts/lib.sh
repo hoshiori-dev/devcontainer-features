@@ -753,10 +753,31 @@ teardown_cluster() {
     log "k3d cluster \"${cluster_name}\" does not exist; nothing to delete"
   fi
 
-  if docker inspect --type container "k3d-${cluster_name}-registry" >/dev/null 2>&1; then
-    log "removing orphaned registry container \"k3d-${cluster_name}-registry\""
-    docker rm -f "k3d-${cluster_name}-registry" >/dev/null \
-      || fail "failed to remove orphaned container \"k3d-${cluster_name}-registry\""
+  teardown_cluster_reg="k3d-${cluster_name}-registry"
+  if teardown_cluster_reg_nets="$(
+    docker inspect --type container \
+      --format '{{range $k, $v := .NetworkSettings.Networks}}{{$k}} {{end}}' \
+      "${teardown_cluster_reg}" 2>/dev/null
+  )"; then
+    teardown_cluster_reg_in_use="false"
+    set -f
+    for teardown_cluster_reg_net in ${teardown_cluster_reg_nets}; do
+      case "${teardown_cluster_reg_net}" in
+        "k3d-${cluster_name}" | bridge | host | none) ;;
+        *)
+          teardown_cluster_reg_in_use="true"
+          break
+          ;;
+      esac
+    done
+    set +f
+    if [ "${teardown_cluster_reg_in_use}" = "true" ]; then
+      log "preserving shared registry container \"${teardown_cluster_reg}\" (still attached to other networks)"
+    else
+      log "removing orphaned registry container \"${teardown_cluster_reg}\""
+      docker rm -f "${teardown_cluster_reg}" >/dev/null \
+        || fail "failed to remove orphaned container \"${teardown_cluster_reg}\""
+    fi
   fi
 
   rm -f "${KUBECONFIG_FILE}"

@@ -42,11 +42,38 @@ missing_config_keeps_cluster() {
 }
 check "missing DEVCONTAINER_K3D_CONFIG_FILE fails without disturbing custom-dev" missing_config_keeps_cluster
 
-delete_only_cleans_registry() {
-  k3d-reset --delete-only \
-    && ! docker inspect --type container k3d-custom-dev-registry >/dev/null 2>&1
+exercise_shared_and_orphaned_registry() {
+  # 1. Simulate another cluster sharing the registry by attaching a non-default network.
+  docker network create k3d-shared-reg-net >/dev/null
+  docker network connect k3d-shared-reg-net k3d-custom-dev-registry
+
+  # 2. First k3d-reset --delete-only deletes custom-dev but preserves the shared registry.
+  k3d-reset --delete-only
+  if custom_cluster_running; then
+    return 1
+  fi
+  registry_running
+
+  # 3-4. Disconnect k3d-shared-reg-net so the registry is orphaned, then confirm k3d-reset deletes it.
+  docker network disconnect k3d-shared-reg-net k3d-custom-dev-registry
+  docker network rm k3d-shared-reg-net >/dev/null
+  k3d-reset --delete-only
+  ! docker inspect --type container k3d-custom-dev-registry >/dev/null 2>&1
 }
-check "k3d-reset --delete-only cleans up custom-dev and registry" delete_only_cleans_registry
+
+reset_preserves_shared_and_cleans_orphaned_registry() {
+  local rc=0
+  if (set -euo pipefail && exercise_shared_and_orphaned_registry); then
+    rc=0
+  else
+    rc=$?
+  fi
+  docker network disconnect k3d-shared-reg-net k3d-custom-dev-registry >/dev/null 2>&1 || true
+  docker network rm k3d-shared-reg-net >/dev/null 2>&1 || true
+  return "${rc}"
+}
+check "k3d-reset preserves shared registries and cleans orphaned ones" \
+  reset_preserves_shared_and_cleans_orphaned_registry
 
 custom_config_overrides_options() {
   local cfg_dir
