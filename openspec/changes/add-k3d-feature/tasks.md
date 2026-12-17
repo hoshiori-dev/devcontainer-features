@@ -39,5 +39,5 @@
 
 - [x] 5.1 Run `just check`, `just test k3d`, `just test-scenarios k3d`, and `just affected` locally and verify all
       checks and container scenarios pass
-- [ ] 5.2 Push to PR #221, verify all CI checks pass, record the Validation results and commit permalinks in PR #221,
+- [x] 5.2 Push to PR #221, verify all CI checks pass, record the Validation results and commit permalinks in PR #221,
       and mark PR #221 ready for review
