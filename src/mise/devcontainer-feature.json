@@ -1,0 +1,40 @@
+{
+  "id": "mise",
+  "version": "1.0.0",
+  "name": "mise",
+  "description": "Installs the mise (mise-en-place) dev tool, environment, and task manager from OpenPGP-verified upstream releases with a persistent per-dev-container volume and shims on PATH.",
+  "documentationURL": "https://github.com/hoshiori-dev/devcontainer-features/tree/main/src/mise",
+  "options": {
+    "version": {
+      "type": "string",
+      "proposals": [
+        "latest",
+        "2026.11.16"
+      ],
+      "default": "latest",
+      "description": "mise release to install: latest, or a CalVer release YYYY.M.PATCH (2026.9.0 or newer, optional leading v)."
+    },
+    "activateShell": {
+      "type": "boolean",
+      "default": true,
+      "description": "Configure interactive shell activation (mise activate) for bash, zsh, and fish."
+    }
+  },
+  "containerEnv": {
+    "MISE_DATA_DIR": "/var/lib/mise/data",
+    "MISE_CACHE_DIR": "/var/lib/mise/cache",
+    "MISE_STATE_DIR": "/var/lib/mise/state",
+    "PATH": "/var/lib/mise/data/shims:${PATH}"
+  },
+  "mounts": [
+    {
+      "source": "mise-${devcontainerId}",
+      "target": "/var/lib/mise",
+      "type": "volume"
+    }
+  ],
+  "installsAfter": [
+    "ghcr.io/devcontainers/features/common-utils"
+  ],
+  "onCreateCommand": "/usr/local/share/mise-feature/initialize"
+}
