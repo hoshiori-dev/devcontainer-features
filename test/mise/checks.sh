@@ -125,7 +125,8 @@ profile_snippet_is_valid() {
 fish_activate_is_valid() {
   is_root_file_with_mode "${MISE_FISH_ACTIVATE}" 644 \
     && grep -q 'status is-interactive' "${MISE_FISH_ACTIVATE}" \
-    && grep -q 'MISE_FISH_AUTO_ACTIVATE' "${MISE_FISH_ACTIVATE}"
+    && grep -q 'MISE_FISH_AUTO_ACTIVATE' "${MISE_FISH_ACTIVATE}" \
+    && grep -q '!= "0"' "${MISE_FISH_ACTIVATE}"
 }
 
 doctor_json_flat() {
@@ -161,10 +162,49 @@ path_starts_with_shims_once() {
   [ "${count}" = "1" ]
 }
 
+# Verifies /etc/profile.d/mise.sh puts shims strictly first and once in a clean login shell.
+clean_login_shell_path_ok() {
+  # shellcheck disable=SC2016 # ${PATH} intentionally expands inside the login subshell, not here.
+  clean_login_out="$(env -i HOME="${HOME}" sh -l -c 'printf "%s\n" "${PATH}"' </dev/null)"
+  path_starts_with_shims_once "${clean_login_out}"
+}
+
+# Verifies shims appear before all system directories on PATH $1 (allowing only user-local ~/.local/bin and ~/bin
+# prepended by distro /root/.bashrc on Fedora/AlmaLinux), and exactly once when $2 is "once".
+path_shims_before_system() {
+  shims_seen=0
+  shims_count=0
+  shims_ifs="${IFS}"
+  IFS=:
+  set -f
+  for shims_entry in $1; do
+    if [ "${shims_entry}" = "${MISE_SHIMS}" ]; then
+      shims_seen=1
+      shims_count=$((shims_count + 1))
+    elif [ "${shims_seen}" -eq 0 ]; then
+      case "${shims_entry}" in
+        "${HOME}/.local/bin" | "${HOME}/bin") ;;
+        *)
+          set +f
+          IFS="${shims_ifs}"
+          return 1
+          ;;
+      esac
+    fi
+  done
+  set +f
+  IFS="${shims_ifs}"
+  if [ "${2-once}" = "once" ]; then
+    [ "${shims_count}" -eq 1 ]
+  else
+    [ "${shims_count}" -ge 1 ]
+  fi
+}
+
 login_shell_path_ok() {
   # shellcheck disable=SC2016 # ${PATH} intentionally expands inside the login subshell, not here.
   login_out="$("$1" -l -c 'printf "%s\n" "${PATH}"' </dev/null)"
-  path_starts_with_shims_once "${login_out}"
+  path_shims_before_system "${login_out}" once
 }
 
 shell_doctor_activated_is() {

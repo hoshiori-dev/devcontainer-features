@@ -28,7 +28,9 @@ check "mise doctor --json passes after upgrade" doctor_matches_expected
 check "completion files match upgraded release" completions_match
 check "mise.1 manual page present (0644 root)" man_page_installed
 check "mise self-update remains disabled after second install" self_update_is_disabled
-check "${MISE_PROFILE} remains intact and shims first on PATH" path_starts_with_shims_once "${PATH}"
+check "${MISE_PROFILE} remains root's regular file mode 0644" profile_snippet_is_valid
+check "clean sh -l login shell keeps shims first and once on PATH" clean_login_shell_path_ok
+check "shims stay ahead of system directories on PATH" path_shims_before_system "${PATH}" any
 
 if command -v bash >/dev/null 2>&1 && { [ -f /etc/bash.bashrc ] || [ -f /etc/bashrc ]; }; then
   check "bash -i interactive activation restored on second install" shell_doctor_activated_is bash -ic true

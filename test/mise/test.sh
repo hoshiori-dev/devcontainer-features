@@ -7,17 +7,32 @@ set -eu
 . "$(dirname "$0")/checks.sh"
 
 dir_clean_of_mise() {
-  for dir_sub in .config/mise .local/share/mise .local/state/mise .cache/mise .gnupg; do
+  for dir_sub in .config/mise .local/share/mise .local/state/mise .cache/mise; do
     if [ -e "$1/${dir_sub}" ]; then return 1; fi
   done
+  # opensuse/leap:16.0 base images ship an empty /root/.gnupg directory; any populated .gnupg fails.
+  if [ -e "$1/.gnupg" ]; then
+    [ -d "$1/.gnupg" ] && dir_is_empty "$1/.gnupg" || return 1
+  fi
   return 0
 }
 
 homes_clean_before_mise() {
   dir_clean_of_mise "${HOME}" || return 1
   if [ "$(id -u)" -ne 0 ] && command -v sudo >/dev/null 2>&1 && sudo -n true 2>/dev/null; then
-    sudo -n sh -c 'for d in .config/mise .local/share/mise .local/state/mise .cache/mise .gnupg; do
-      [ -e "/root/${d}" ] && exit 1; done; exit 0' || return 1
+    sudo -n sh -c '
+      for d in .config/mise .local/share/mise .local/state/mise .cache/mise; do
+        [ -e "/root/${d}" ] && exit 1
+      done
+      if [ -e /root/.gnupg ]; then
+        [ -d /root/.gnupg ] || exit 1
+        for item in /root/.gnupg/* /root/.gnupg/.*; do
+          case "${item##*/}" in . | ..) continue ;; esac
+          if [ -e "${item}" ] || [ -L "${item}" ]; then exit 1; fi
+        done
+      fi
+      exit 0
+    ' || return 1
   elif [ -r /root ]; then
     dir_clean_of_mise /root || return 1
   fi
@@ -146,11 +161,12 @@ check "mise doctor --json reports target, disabled self-update, shims_on_path, a
 check "mise self-update is disabled with instructions" self_update_is_disabled
 
 check "${MISE_PROFILE} is root's regular file mode 0644" profile_snippet_is_valid
-check "shims appear first and once on containerEnv PATH" path_starts_with_shims_once "${PATH}"
-check "shims appear first and once in sh -l login shell" login_shell_path_ok sh
+check "clean sh -l login shell puts shims first and once on PATH" clean_login_shell_path_ok
+check "shims appear once before system directories on PATH" path_shims_before_system "${PATH}" once
+check "shims stay ahead of system directories and un-duplicated in sh -l" login_shell_path_ok sh
 
 if command -v bash >/dev/null 2>&1; then
-  check "bash -l login shell keeps shims first and once on PATH" login_shell_path_ok bash
+  check "bash -l login shell keeps shims ahead of system directories without duplicates" login_shell_path_ok bash
   if [ -f /etc/bash.bashrc ] || [ -f /etc/bashrc ]; then
     check "bash -i activates mise interactively" shell_doctor_activated_is bash -ic true
     check "bash -c does not activate mise interactively" shell_doctor_activated_is bash -c false
