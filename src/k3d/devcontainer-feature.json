@@ -1,0 +1,85 @@
+{
+  "id": "k3d",
+  "version": "1.0.0",
+  "name": "k3d",
+  "description": "Installs the checksum-verified k3d CLI, shell completions, and k3d-reset, and manages a clean, isolated local k3s Kubernetes cluster with an isolated kubeconfig when Docker is available.",
+  "documentationURL": "https://github.com/hoshiori-dev/devcontainer-features/tree/main/src/k3d",
+  "options": {
+    "version": {
+      "type": "string",
+      "proposals": ["latest", "5.8.3", "5.9.0"],
+      "default": "latest",
+      "description": "k3d release to install: 'latest', or an exact MAJOR.MINOR.PATCH release such as 5.9.0 (a leading 'v' is accepted; 5.5.0 or later)."
+    },
+    "clusterMode": {
+      "type": "string",
+      "enum": ["auto", "on", "off"],
+      "default": "auto",
+      "description": "Whether container start creates or resumes the k3d cluster: 'auto' (when Docker is configured), 'on' (require Docker), or 'off' (CLI only)."
+    },
+    "clusterName": {
+      "type": "string",
+      "proposals": ["", "dev"],
+      "default": "",
+      "description": "Cluster name (lowercase DNS-1123 label up to 32 characters). Empty uses 'dev' in Docker-in-Docker and 'dev-<8-char-id>' in Docker-outside-of-Docker."
+    },
+    "k3sImage": {
+      "type": "string",
+      "proposals": ["", "rancher/k3s:v1.35.5-k3s1"],
+      "default": "",
+      "description": "Optional OCI image reference overriding the k3s node image passed via --image on cluster creation."
+    },
+    "servers": {
+      "type": "string",
+      "proposals": ["1", "3"],
+      "default": "1",
+      "description": "Number of k3s server (control-plane) nodes when creating the cluster (decimal integer >= 1)."
+    },
+    "agents": {
+      "type": "string",
+      "proposals": ["0", "1", "2"],
+      "default": "0",
+      "description": "Number of k3s agent (worker) nodes when creating the cluster (decimal integer >= 0)."
+    },
+    "disableComponents": {
+      "type": "string",
+      "proposals": ["", "traefik", "traefik,servicelb"],
+      "default": "",
+      "description": "Comma-separated k3s packaged components to disable (allowed: coredns, servicelb, traefik, local-storage, metrics-server, runtimes, gateway-api-crd)."
+    },
+    "ports": {
+      "type": "string",
+      "proposals": ["", "8080:80@loadbalancer"],
+      "default": "",
+      "description": "Comma-separated k3d port mappings passed via --port when creating the cluster (for example '8080:80@loadbalancer')."
+    },
+    "localRegistry": {
+      "type": "boolean",
+      "default": false,
+      "description": "Create and attach a k3d-managed local OCI registry container (k3d-<cluster>-registry)."
+    },
+    "doodNetworking": {
+      "type": "string",
+      "enum": ["auto", "network", "host-gateway"],
+      "default": "auto",
+      "description": "How the container connects to the cluster API in Docker-outside-of-Docker mode: 'auto', 'network', or 'host-gateway'."
+    }
+  },
+  "containerEnv": {
+    "KUBECONFIG": "/var/lib/k3d/kubeconfig.yaml"
+  },
+  "mounts": [
+    {
+      "source": "k3d-${devcontainerId}",
+      "target": "/var/lib/k3d",
+      "type": "volume"
+    }
+  ],
+  "postStartCommand": "/usr/local/share/k3d-feature/start.sh",
+  "installsAfter": [
+    "ghcr.io/devcontainers/features/common-utils",
+    "ghcr.io/devcontainers/features/docker-in-docker",
+    "ghcr.io/devcontainers/features/docker-outside-of-docker",
+    "ghcr.io/devcontainers/features/kubectl-helm-minikube"
+  ]
+}

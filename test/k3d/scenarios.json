@@ -1,0 +1,75 @@
+{
+  "fail_options_and_platform": {
+    "image": "debian:12",
+    "features": {
+      "k3d": {}
+    }
+  },
+  "test_version_explicit": {
+    "image": "alpine:3.24",
+    "features": {
+      "k3d": {
+        "version": "5.8.3"
+      }
+    }
+  },
+  "test_version_leading_v": {
+    "image": "mcr.microsoft.com/devcontainers/base:ubuntu24.04",
+    "remoteUser": "vscode",
+    "features": {
+      "k3d": {
+        "version": "v5.8.3",
+        "clusterMode": "off"
+      }
+    }
+  },
+  "test_cluster_mode_on_without_docker": {
+    "image": "debian:13",
+    "features": {
+      "k3d": {
+        "clusterMode": "off"
+      }
+    }
+  },
+  "test_dind_cluster_lifecycle": {
+    "image": "mcr.microsoft.com/devcontainers/base:ubuntu24.04",
+    "remoteUser": "vscode",
+    "features": {
+      "ghcr.io/devcontainers/features/docker-in-docker:4": {},
+      "ghcr.io/devcontainers/features/kubectl-helm-minikube:1": {
+        "minikube": "none",
+        "helm": "none"
+      },
+      "k3d": {}
+    }
+  },
+  "test_dind_custom_options_and_config": {
+    "image": "mcr.microsoft.com/devcontainers/base:ubuntu24.04",
+    "remoteUser": "vscode",
+    "features": {
+      "ghcr.io/devcontainers/features/docker-in-docker:4": {},
+      "ghcr.io/devcontainers/features/kubectl-helm-minikube:1": {
+        "minikube": "none",
+        "helm": "none"
+      },
+      "k3d": {
+        "clusterName": "custom-dev",
+        "disableComponents": "traefik,servicelb",
+        "localRegistry": true,
+        "ports": "18080:80@loadbalancer"
+      }
+    }
+  },
+  "test_dood_networking": {
+    "image": "mcr.microsoft.com/devcontainers/base:ubuntu24.04",
+    "remoteUser": "vscode",
+    "features": {
+      "ghcr.io/devcontainers/features/docker-outside-of-docker:1": {},
+      "ghcr.io/devcontainers/features/kubectl-helm-minikube:1": {
+        "minikube": "none",
+        "helm": "none"
+      },
+      "k3d": {}
+    }
+  }
+}
