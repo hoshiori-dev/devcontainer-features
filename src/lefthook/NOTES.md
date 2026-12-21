@@ -56,8 +56,11 @@ To avoid Lefthook creating a blank `lefthook.yml`, `prepare.sh` checks for a con
 
 - When `LEFTHOOK_CONFIG` is non-empty, `prepare.sh` checks only that path (resolved relative to the repository root if
   not absolute) and does not fall back to default names if it is missing.
-- Otherwise, it checks the repository root for `lefthook`, `.lefthook`, `.config/lefthook`, `lefthook-local`,
-  `.lefthook-local`, and `.config/lefthook-local` with extensions `.yml`, `.yaml`, `.json`, `.jsonc`, or `.toml`.
+- Otherwise, it checks the repository root for primary configuration names (`lefthook`, `.lefthook`, and
+  `.config/lefthook`) with extensions `.yml`, `.yaml`, `.json`, `.jsonc`, or `.toml`. Local-only files such as
+  `lefthook-local.yml` are skipped by default because `lefthook install` in releases `v2.1.15`–`v2.3.3` searches only
+  primary names and would otherwise create a blank `lefthook.yml`; set `LEFTHOOK_CONFIG` explicitly if a repository uses
+  only a local configuration file.
 
 ## `remotes:` and `ai:` during `lefthook install`
 

@@ -96,7 +96,8 @@ detect_repo() {
   fi
 }
 
-# Succeeds if a Lefthook configuration file exists per upstream FindPrimary discovery rules.
+# Succeeds if a primary Lefthook configuration file exists, matching upstream install's findMainConfig rules so
+# lefthook install never creates a blank lefthook.yml.
 config_exists() {
   if [ -n "${LEFTHOOK_CONFIG-}" ]; then
     case "${LEFTHOOK_CONFIG}" in
@@ -106,9 +107,7 @@ config_exists() {
     if [ -f "${config_exists_path}" ]; then return 0; fi
     return 1
   fi
-  for config_exists_base in \
-    lefthook .lefthook .config/lefthook \
-    lefthook-local .lefthook-local .config/lefthook-local; do
+  for config_exists_base in lefthook .lefthook .config/lefthook; do
     for config_exists_ext in .yml .yaml .json .jsonc .toml; do
       if [ -f "${repo_root}/${config_exists_base}${config_exists_ext}" ]; then
         return 0

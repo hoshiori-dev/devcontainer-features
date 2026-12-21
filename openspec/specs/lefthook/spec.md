@@ -222,15 +222,22 @@ directories, and SHALL never modify global Git configuration.
 
 ### Requirement: Detect Lefthook configuration before installing hooks
 
-Before invoking `lefthook install`, `prepare.sh` SHALL verify a Lefthook config file exists so no blank `lefthook.yml`
-is created. If `LEFTHOOK_CONFIG` is non-empty, it SHALL check only that path (relative to repo root if not absolute);
-else it SHALL check `{lefthook,.lefthook,.config/lefthook}{,-local}` with extensions `.yml`, `.yaml`, `.json`, `.jsonc`,
-or `.toml` at repo root.
+Before invoking `lefthook install`, `prepare.sh` SHALL verify a primary Lefthook config file exists so no blank
+`lefthook.yml` is created. If `LEFTHOOK_CONFIG` is non-empty, it SHALL check only that path (relative to repo root if
+not absolute); else it SHALL check `{lefthook,.lefthook,.config/lefthook}` with extensions `.yml`, `.yaml`, `.json`,
+`.jsonc`, or `.toml` at repo root.
 
 #### Scenario: Repository without Lefthook configuration
 
 - **WHEN** `prepare.sh` runs in a Git repository containing no matching Lefthook configuration file
 - **THEN** no `lefthook.yml` is created; `auto` mode skips cleanly and exits 0, while `on` mode exits non-zero
+
+#### Scenario: Repository with only a local configuration file
+
+- **WHEN** `prepare.sh` runs in a Git repository containing only a local config such as `lefthook-local.yml` without
+  `LEFTHOOK_CONFIG` set
+- **THEN** no `lefthook.yml` is created and `lefthook` is not invoked (`auto` exits 0, `on` exits non-zero)
+- **AND** setting `LEFTHOOK_CONFIG` to that local file enables hook preparation without creating `lefthook.yml`
 
 #### Scenario: Custom LEFTHOOK_CONFIG override
 

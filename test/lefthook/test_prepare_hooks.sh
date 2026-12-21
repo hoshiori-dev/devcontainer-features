@@ -127,6 +127,67 @@ case_repo_without_config() {
 }
 check "Git repo without config creates no lefthook.yml; auto exits 0, on exits non-zero" case_repo_without_config
 
+# Case 2b: Git repo with only lefthook-local.yml must not invoke lefthook or create lefthook.yml unless LEFTHOOK_CONFIG
+# selects it explicitly.
+case_local_only_config() {
+  local_repo="${work_dir}/local_only"
+  mkdir -p "${local_repo}"
+  git init --quiet "${local_repo}"
+  cat >"${local_repo}/lefthook-local.yml" <<'EOF'
+pre-commit:
+  commands:
+    noop:
+      run: "true"
+EOF
+
+  set_mode auto
+  : >"${lefthook_log}"
+  run_prepare "${local_repo}" PATH="${stub_dir}:${PATH}"
+  if [ "${run_rc}" -ne 0 ]; then
+    printf '  auto mode failed in local-only repo (rc=%s): %s\n' "${run_rc}" "$(cat "${run_err}")"
+    return 1
+  fi
+  if [ -e "${local_repo}/lefthook.yml" ]; then
+    echo '  auto mode created lefthook.yml for local-only config'
+    return 1
+  fi
+  if [ -e "${local_repo}/.git/hooks/pre-commit" ]; then
+    echo '  auto mode installed hooks for local-only config without LEFTHOOK_CONFIG'
+    return 1
+  fi
+  if [ -s "${lefthook_log}" ]; then
+    printf '  auto mode unexpectedly invoked lefthook:\n%s\n' "$(cat "${lefthook_log}")"
+    return 1
+  fi
+
+  set_mode on
+  run_prepare "${local_repo}" PATH="${stub_dir}:${PATH}"
+  if [ "${run_rc}" -eq 0 ]; then
+    echo '  on mode exited 0 in local-only repo without LEFTHOOK_CONFIG'
+    return 1
+  fi
+  if [ -e "${local_repo}/lefthook.yml" ]; then
+    echo '  on mode created lefthook.yml for local-only config'
+    return 1
+  fi
+
+  run_prepare "${local_repo}" LEFTHOOK_CONFIG="lefthook-local.yml"
+  if [ "${run_rc}" -ne 0 ]; then
+    printf '  on mode failed with explicit LEFTHOOK_CONFIG=lefthook-local.yml (rc=%s): %s\n' \
+      "${run_rc}" "$(cat "${run_err}")"
+    return 1
+  fi
+  [ -x "${local_repo}/.git/hooks/pre-commit" ] || {
+    echo '  pre-commit hook not installed when LEFTHOOK_CONFIG=lefthook-local.yml'
+    return 1
+  }
+  if [ -e "${local_repo}/lefthook.yml" ]; then
+    echo '  explicit LEFTHOOK_CONFIG=lefthook-local.yml created lefthook.yml'
+    return 1
+  fi
+}
+check "local-only config creates no lefthook.yml unless LEFTHOOK_CONFIG selects it" case_local_only_config
+
 # Case 3: Git repo with lefthook.yml installs hooks idempotently and skips reinstall on second run.
 case_configured_repo_idempotent() {
   cfg_repo="${work_dir}/cfg_repo"
