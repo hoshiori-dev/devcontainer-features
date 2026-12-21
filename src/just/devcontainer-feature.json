@@ -1,0 +1,23 @@
+{
+  "id": "just",
+  "version": "1.0.0",
+  "name": "just",
+  "description": "Installs the just command runner from its checksum-verified GitHub release archive, with its manual page and optional shell completions.",
+  "documentationURL": "https://github.com/hoshiori-dev/devcontainer-features/tree/main/src/just",
+  "options": {
+    "version": {
+      "type": "string",
+      "proposals": [
+        "latest",
+        "1.59.0"
+      ],
+      "default": "latest",
+      "description": "just release to install: latest, or MAJOR.MINOR.PATCH (1.37.0 or newer, optional leading v)."
+    },
+    "installCompletions": {
+      "type": "boolean",
+      "default": true,
+      "description": "Install bash, zsh, and fish completion scripts to system completion directories."
+    }
+  }
+}
