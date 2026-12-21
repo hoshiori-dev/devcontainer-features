@@ -40,5 +40,5 @@
 
 ## 4. Integration validation
 
-- [ ] 4.1 Run `just check`, `just test lefthook`, and `just test-scenarios lefthook`, and verify all checks and
+- [x] 4.1 Run `just check`, `just test lefthook`, and `just test-scenarios lefthook`, and verify all checks and
       container tests pass with results recorded in PR #225's Validation section
