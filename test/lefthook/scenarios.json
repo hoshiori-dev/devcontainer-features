@@ -1,0 +1,23 @@
+{
+  "test_version_floor": {
+    "image": "alpine:3.24",
+    "features": {
+      "lefthook": {
+        "version": "v2.1.15"
+      }
+    }
+  },
+  "test_prepare_hooks": {
+    "image": "mcr.microsoft.com/devcontainers/base:ubuntu24.04",
+    "remoteUser": "vscode",
+    "features": {
+      "lefthook": {}
+    }
+  },
+  "fail_contract": {
+    "image": "debian:12",
+    "features": {
+      "lefthook": {}
+    }
+  }
+}
