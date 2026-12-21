@@ -1,0 +1,26 @@
+{
+  "id": "lefthook",
+  "version": "1.0.0",
+  "name": "Lefthook",
+  "description": "Installs the checksum-verified Lefthook Git hooks manager CLI with shell completions, ensures git is available, and optionally prepares workspace Git hooks without creating blank configs or overriding core.hooksPath.",
+  "documentationURL": "https://github.com/hoshiori-dev/devcontainer-features/tree/main/src/lefthook",
+  "options": {
+    "version": {
+      "type": "string",
+      "proposals": ["latest", "2.2.4"],
+      "default": "latest",
+      "description": "Lefthook release to install: 'latest', or an exact MAJOR.MINOR.PATCH release such as 2.2.4 (a leading 'v' is accepted; 2.1.15 or later)."
+    },
+    "installHooks": {
+      "type": "string",
+      "enum": ["auto", "on", "off"],
+      "default": "auto",
+      "description": "Whether container creation prepares workspace Git hooks with lefthook: 'auto' (skip when unconfigured, warn on failure), 'on' (require valid repo, config, and hook install), or 'off' (CLI only)."
+    }
+  },
+  "postCreateCommand": "/usr/local/share/lefthook-feature/prepare.sh",
+  "installsAfter": [
+    "ghcr.io/devcontainers/features/common-utils",
+    "ghcr.io/devcontainers/features/git"
+  ]
+}
