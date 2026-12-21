@@ -1,0 +1,25 @@
+{
+  "test_version_floor": {
+    "image": "alpine:3.24",
+    "features": {
+      "just": {
+        "version": "v1.37.0"
+      }
+    }
+  },
+  "test_completions_disabled": {
+    "image": "mcr.microsoft.com/devcontainers/base:ubuntu24.04",
+    "remoteUser": "vscode",
+    "features": {
+      "just": {
+        "installCompletions": false
+      }
+    }
+  },
+  "fail_contract": {
+    "image": "debian:12",
+    "features": {
+      "just": {}
+    }
+  }
+}
