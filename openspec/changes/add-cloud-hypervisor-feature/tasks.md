@@ -42,5 +42,5 @@
       non-root `vscode` (without `--privileged`), and record the verified results in `src/cloud-hypervisor/NOTES.md`
 - [x] 4.2 Run `just check`, `just test cloud-hypervisor`, and `just test-scenarios cloud-hypervisor` locally and verify
       all pass
-- [ ] 4.3 Record all Acceptance items, scenario results, and the local KVM end-to-end result in the PR Validation
+- [x] 4.3 Record all Acceptance items, scenario results, and the local KVM end-to-end result in the PR Validation
       section and confirm PR CI checks pass on `amd64` and `arm64`
