@@ -2,7 +2,8 @@
 # Scenario fail_unresolvable_entries_0 (scenarios.json): this script runs install.sh with lists whose entries are
 # accepted but that dnf cannot satisfy from the image's repositories. Spec scenarios "Unknown package fails", "Names are
 # matched in their letter case", "Architecture the repositories do not offer fails", "Unavailable pinned version fails",
-# and "Conflict with an installed package fails".
+# and "Conflict with an installed package fails", and "Conflict with a base-image package is resolved when allowErasing
+# is true".
 set -euo pipefail
 
 # shellcheck source=/dev/null
@@ -41,5 +42,14 @@ check "${conflicting}, which conflicts with the installed ${shipped}, fails" fai
 check "${shipped} stays installed" installed "${shipped}"
 check "${conflicting} is not installed" not_installed "${conflicting}"
 check "the conflict changed no installed package" rpm_database_is "${database_before}"
+run_install PACKAGES="${conflicting}" ALLOWERASING=false
+check "${conflicting} with allowErasing=false fails" failed
+check "allowErasing=false changed no installed package" rpm_database_is "${database_before}"
+configuration_before="$(dnf_configuration)"
+run_install PACKAGES="${conflicting}" ALLOWERASING=true
+check "${conflicting} installs with allowErasing=true" exited_with 0
+check "${conflicting} is installed" installed "${conflicting}"
+check "${shipped} is removed" not_installed "${shipped}"
+check "resolving the conflict leaves the dnf configuration unchanged" dnf_configuration_is "${configuration_before}"
 
 reportResults

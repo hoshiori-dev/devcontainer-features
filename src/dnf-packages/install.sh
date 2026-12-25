@@ -2,7 +2,7 @@
 # Installs the packages listed in the option `packages` with dnf from the repositories the image enables, as the options
 # `enableRepositories` and `disableRepositories` adjust them for this one call, to the paths the packages define. Runs
 # as root at image build time; the options arrive as PACKAGES, INSTALLWEAKDEPS, REFRESHPOLICY, CLEANUP, NETWORKTIMEOUT,
-# BEST, ENABLEREPOSITORIES, DISABLEREPOSITORIES, and PARALLELDOWNLOADS.
+# BEST, ENABLEREPOSITORIES, DISABLEREPOSITORIES, PARALLELDOWNLOADS, and ALLOWERASING.
 # POSIX sh, because an empty list must succeed, and a missing dnf be reported, on images that ship no bash.
 set -eu
 
@@ -13,9 +13,10 @@ readonly ENTRY_CHARS="${ENTRY_FIRST_CHARS}._+:~^-"
 # a letter or digit, so none reads as an option.
 readonly REPOSITORY_CHARS="${ENTRY_FIRST_CHARS}_.:-"
 
-# A default applies only to an unset option: an explicitly empty installWeakDeps, refreshPolicy, cleanup, or best is
-# invalid and reaches validation, while an empty `packages` is the documented no-op and an empty networkTimeout,
-# enableRepositories, disableRepositories, or parallelDownloads its default, which leaves the image's setting alone.
+# A default applies only to an unset option: an explicitly empty installWeakDeps, refreshPolicy, cleanup, best, or
+# allowErasing is invalid and reaches validation, while an empty `packages` is the documented no-op and an empty
+# networkTimeout, enableRepositories, disableRepositories, or parallelDownloads its default, which leaves the image's
+# setting alone.
 PACKAGES="${PACKAGES-}"
 INSTALLWEAKDEPS="${INSTALLWEAKDEPS-false}"
 REFRESHPOLICY="${REFRESHPOLICY-default}"
@@ -25,6 +26,7 @@ BEST="${BEST-inherit}"
 ENABLEREPOSITORIES="${ENABLEREPOSITORIES-}"
 DISABLEREPOSITORIES="${DISABLEREPOSITORIES-}"
 PARALLELDOWNLOADS="${PARALLELDOWNLOADS-}"
+ALLOWERASING="${ALLOWERASING-false}"
 
 trimmed=""
 identifiers=""
@@ -122,6 +124,10 @@ validate_options() {
     inherit | true | false) ;;
     *) fail "option best is \"${BEST}\"; use inherit, true, or false" ;;
   esac
+  case "${ALLOWERASING}" in
+    true | false) ;;
+    *) fail "option allowErasing is \"${ALLOWERASING}\"; use true or false" ;;
+  esac
   # dnf accepts values such as 21, -1, and 05 when it parses its options and fails later, so the range is checked here.
   validate_options_hint="leave it empty or use a whole number from 1 through 20 without a leading zero"
   if [ -n "${PARALLELDOWNLOADS}" ]; then
@@ -150,7 +156,7 @@ validate_options() {
     esac
   done
   readonly INSTALLWEAKDEPS REFRESHPOLICY CLEANUP NETWORKTIMEOUT
-  readonly BEST ENABLEREPOSITORIES DISABLEREPOSITORIES PARALLELDOWNLOADS
+  readonly BEST ENABLEREPOSITORIES DISABLEREPOSITORIES PARALLELDOWNLOADS ALLOWERASING
 }
 
 # Fails, naming the image's distribution, unless dnf is on PATH.
@@ -226,6 +232,9 @@ install_packages() {
   if [ -n "${PARALLELDOWNLOADS}" ]; then
     install_packages_controls="${install_packages_controls}, parallelDownloads=${PARALLELDOWNLOADS}"
   fi
+  if [ "${ALLOWERASING}" = true ]; then
+    install_packages_controls="${install_packages_controls}, allowErasing=true"
+  fi
   log "installing $* from ${install_packages_source} (${install_packages_controls})"
   # POSIX sh has no arrays, so dnf's arguments are prepended to the positional parameters, the entries after `--`.
   set -- -- "$@"
@@ -263,6 +272,9 @@ install_packages() {
     true) install_packages_weak_deps=True ;;
     false) install_packages_weak_deps=False ;;
   esac
+  if [ "${ALLOWERASING}" = true ]; then
+    set -- --allowerasing "$@"
+  fi
   dnf install --assumeyes "--setopt=install_weak_deps=${install_packages_weak_deps}" "$@" \
     || fail "dnf install failed with status $?; fix what dnf reports above (entries, repositories, or network)"
 }

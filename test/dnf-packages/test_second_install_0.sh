@@ -1,8 +1,9 @@
 #!/usr/bin/env bash
 # Scenario test_second_install_0 (scenarios.json): this script runs install.sh several times in one container and
 # asserts what each later run leaves. Spec scenarios "Pin below the installed version on the second install", "Weak
-# dependencies are left out", "Optional dependency selection is enabled", and requirement "Installing the feature twice"
-# for a later installWeakDeps=false, which uninstalls nothing.
+# dependencies are left out", "Optional dependency selection is enabled", "Conflict with an earlier feature installation
+# is resolved when allowErasing is true", "Allow erasing does not carry over to the second install", and requirement
+# "Installing the feature twice" for a later installWeakDeps=false, which uninstalls nothing.
 set -euo pipefail
 
 # shellcheck source=/dev/null
@@ -51,5 +52,26 @@ check "the recommended geolite2-city is installed with installWeakDeps=true" ins
 run_install PACKAGES=ipcalc INSTALLWEAKDEPS=false
 check "a later run with installWeakDeps=false succeeds" exited_with 0
 check "the later installWeakDeps=false leaves geolite2-city installed" installed geolite2-city
+
+# Fedora ships coreutils (conflicting with coreutils-single); EL9 images ship curl-minimal (conflicting with curl).
+if rpm -q coreutils >/dev/null 2>&1; then
+  base_package=coreutils
+  replacement=coreutils-single
+else
+  base_package=curl-minimal
+  replacement=curl
+fi
+run_install PACKAGES="${replacement}" ALLOWERASING=true CLEANUP=none
+check "first installation with allowErasing=true installs ${replacement}" exited_with 0
+check "${replacement} is installed after the first installation" installed "${replacement}"
+check "${base_package} was removed by the first installation" not_installed "${base_package}"
+run_install PACKAGES="${base_package}" CLEANUP=none
+check "second installation omitting allowErasing fails on conflict with ${replacement}" failed
+check "${replacement} stays installed when allowErasing is omitted on the second install" installed "${replacement}"
+check "${base_package} is not installed when allowErasing is omitted on the second install" not_installed "${base_package}"
+run_install PACKAGES="${base_package}" ALLOWERASING=true
+check "second installation with allowErasing=true replaces earlier ${replacement} with ${base_package}" exited_with 0
+check "${base_package} is installed after replacement" installed "${base_package}"
+check "earlier ${replacement} is removed after replacement" not_installed "${replacement}"
 
 reportResults

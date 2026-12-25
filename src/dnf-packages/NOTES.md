@@ -40,6 +40,12 @@ only it offers fails as unresolvable, and DNF selects the older versions the rem
 applies only to this invocation. The feature leaves the image's limit of downloads per mirror alone (3 on the tested
 images), so a higher value has no visible effect when every package comes from one mirror.
 
+`allowErasing` (default `false`): Pass `--allowerasing` to `dnf install` for this invocation only so DNF can remove
+conflicting installed packages to resolve conflicts or broken dependencies (for example replacing `curl-minimal` with
+`curl` on Enterprise Linux 9 or `coreutils` with `coreutils-single` on Fedora). It permits removing any non-protected
+package and dependent packages — whether shipped by the base image or installed by an earlier invocation of this feature
+— while keeping DNF's `protected_packages` guard in effect. It does not carry over to a later invocation.
+
 Repository identifiers are those `dnf repolist --all` prints, in the same letter case. Whitespace around an identifier
 and empty items are ignored. An identifier starts with an ASCII letter or digit and holds only ASCII letters, digits,
 and `_`, `.`, `:`, `-`; patterns such as `crb*` are refused. An identifier in both lists is refused, and so is one the
@@ -60,9 +66,11 @@ Invalid controls fail even with an empty list. Native hooks can remove downloade
 ## Native behavior
 
 DNF decides version resolution using the image's configuration and `best`; a pin can downgrade a package and its
-dependencies. DNF5 may resolve a program name where DNF4 does not. `refreshPolicy=default` follows the image's native
-refresh and `skip_if_unavailable` settings. With `always`, every enabled repository must refresh successfully. With
-`never`, DNF uses cache-only mode: both metadata and package files must already be cached.
+dependencies. The feature provides no downgrade-blocking toggle: DNF 4 has no `allow_downgrade` switch on `install`, and
+DNF5's `allow_downgrade` governs dependencies rather than directly pinned leaf targets. DNF5 may resolve a program name
+where DNF4 does not. `refreshPolicy=default` follows the image's native refresh and `skip_if_unavailable` settings. With
+`always`, every enabled repository must refresh successfully. With `never`, DNF uses cache-only mode: both metadata and
+package files must already be cached.
 
 DNF may import the signing key named by an enabled repository on first use. The feature does not pin that key; a remote
 HTTPS key relies on TLS, and an HTTP key has no transport protection. Import third-party keys in your Dockerfile only
@@ -76,8 +84,9 @@ Fedora 44.
 ### What the feature sets explicitly
 
 Every setting is an argument of the feature's one `dnf install` call: the weak-dependency selection, and, only when the
-option is set, the refresh policy, the network timeout, `best`, the repositories to enable or leave out, and the bound
-of simultaneous downloads. The feature writes no DNF configuration file and sets no environment variable for DNF.
+option is set, the refresh policy, the network timeout, `best`, the repositories to enable or leave out, the bound of
+simultaneous downloads, and `--allowerasing` (when `allowErasing=true`). The feature writes no DNF configuration file
+and sets no environment variable for DNF.
 
 ### What is inherited
 
@@ -117,8 +126,10 @@ unfiltered: on both tested versions a failed download printed the repository's U
 proxy URL deserves the same care. Keep credentials in DNF's `username` and `password` settings or in build secrets, not
 in a URL; a repository enabled for an invocation is covered by this too. Installed packages may themselves ship
 configuration or keys. A second invocation uses its own list and controls, retaining earlier packages except where
-native resolution replaces them: a repository the first invocation enabled or left out, its `best` value, and its
-download bound do not carry over, and a package installed from a temporarily enabled repository stays installed.
+native resolution replaces them or where the second invocation explicitly sets `allowErasing=true` and DNF removes a
+conflicting earlier package: a repository the first invocation enabled or left out, its `best` value, its download
+bound, and `allowErasing=true` do not carry over, and a package installed from a temporarily enabled repository stays
+installed.
 
 ## OS support
 

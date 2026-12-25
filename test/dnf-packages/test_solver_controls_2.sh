@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # Scenario test_solver_controls_2 (scenarios.json): this script runs install.sh several times in one container with
-# `best` and `parallelDownloads`, and reads the arguments and the environment the installer hands to dnf. Spec scenarios
-# "Native best policy is inherited", "Explicit best policy reaches the solver", "Best policy is turned off for the
-# invocation", "Pinned version is installed under either policy", "Native parallel downloads are inherited", the
-# arguments of "Explicit parallel downloads reach package downloads", "No retry or lock setting is passed", and "Proxy
-# and repository variables are inherited".
+# `best`, `parallelDownloads`, and `allowErasing`, and reads the arguments and the environment the installer hands to
+# dnf. Spec scenarios "Native best policy is inherited", "Explicit best policy reaches the solver", "Best policy is
+# turned off for the invocation", "Pinned version is installed under either policy", "Native parallel downloads are
+# inherited", the arguments of "Explicit parallel downloads reach package downloads", "Allow erasing is omitted from the
+# dnf call by default", "Allow erasing reaches the install call when enabled", "No retry or lock setting is passed", and
+# "Proxy and repository variables are inherited".
 set -euo pipefail
 
 # shellcheck source=/dev/null
@@ -19,6 +20,7 @@ readonly ENABLED_REPOSITORY="extras"
 # repository variable, the per-mirror limit, or anything that relaxes a signature or TLS check; and an exclusive or added
 # repository or a per-repository switch.
 readonly FORBIDDEN_SETTINGS='retries|lock|proxy|setvar|releasever|per_mirror|gpgcheck|sslverify'
+readonly FORBIDDEN_ERASE_SETTINGS='skip-broken|skip_broken|protected_packages'
 readonly FORBIDDEN_SELECTIONS='--repo=|--repoid|repofrompath|\.enabled='
 # A PATH on which dnf is a stand-in that saves the environment it runs in and succeeds.
 readonly ENVIRONMENT_PATH="/tmp/environment-dnf:/usr/sbin:/usr/bin:/sbin:/bin"
@@ -64,8 +66,19 @@ two_edition_package() {
 
 # No dnf call of the last recorded run, of any kind, carries a forbidden argument.
 no_call_is_forbidden() {
-  if grep --extended-regexp -e "${FORBIDDEN_SETTINGS}" -e "${FORBIDDEN_SELECTIONS}" "${DNF_CALLS}" >&2; then
+  if grep --extended-regexp -e "${FORBIDDEN_SETTINGS}" -e "${FORBIDDEN_ERASE_SETTINGS}" \
+    -e "${FORBIDDEN_SELECTIONS}" "${DNF_CALLS}" >&2; then
     echo "a dnf call carries a forbidden argument" >&2
+    return 1
+  fi
+}
+
+# Every install call of the last recorded run carries the argument $1 between install and --.
+install_call_has_before_separator() {
+  local calls
+  calls="$(install_calls)" || return
+  if grep --invert-match --extended-regexp --quiet -e "\[install\].*\[$1\].*\[--\]" <<<"${calls}"; then
+    printf 'the install call does not carry %s between install and --:\n%s\n' "$1" "${calls}" >&2
     return 1
   fi
 }
@@ -82,11 +95,18 @@ run_recorded_install PACKAGES=tree
 check "tree installs with best and parallelDownloads omitted" exited_with 0
 check "with best omitted no best-version override is passed" install_call_lacks 'best'
 check "with parallelDownloads omitted no download-concurrency override is passed" install_call_lacks 'parallel'
+check "with allowErasing omitted no --allowerasing flag is passed" install_call_lacks 'allowerasing'
 check "with every new option omitted no dnf call carries a retry, lock, proxy, or variable setting" no_call_is_forbidden
-run_recorded_install PACKAGES=tree BEST=inherit PARALLELDOWNLOADS=""
-check "tree installs with best=inherit and an empty parallelDownloads" exited_with 0
+run_recorded_install PACKAGES=tree BEST=inherit PARALLELDOWNLOADS="" ALLOWERASING=false
+check "tree installs with best=inherit, an empty parallelDownloads, and allowErasing=false" exited_with 0
 check "with best=inherit no best-version override is passed" install_call_lacks 'best'
 check "with an empty parallelDownloads no download-concurrency override is passed" install_call_lacks 'parallel'
+check "with allowErasing=false no --allowerasing flag is passed" install_call_lacks 'allowerasing'
+run_recorded_install PACKAGES=tree ALLOWERASING=true
+check "tree installs with allowErasing=true" exited_with 0
+check "allowErasing=true passes --allowerasing after install and before --" \
+  install_call_has_before_separator "--allowerasing"
+check "allowErasing=true passes no forbidden setting" no_call_is_forbidden
 
 run_recorded_install PACKAGES=tree BEST=true
 check "best=true sets best to True on the install call" install_call_has "--setopt=best=True"
@@ -126,7 +146,8 @@ check "parallelDownloads=2 sets the bound for every enabled repository" \
 
 # Every option at a value other than its default.
 run_recorded_install PACKAGES=time INSTALLWEAKDEPS=true REFRESHPOLICY=always CLEANUP=packages NETWORKTIMEOUT=30 \
-  BEST=true ENABLEREPOSITORIES="${DISABLED_REPOSITORY}" DISABLEREPOSITORIES="${ENABLED_REPOSITORY}" PARALLELDOWNLOADS=20
+  BEST=true ENABLEREPOSITORIES="${DISABLED_REPOSITORY}" DISABLEREPOSITORIES="${ENABLED_REPOSITORY}" PARALLELDOWNLOADS=20 \
+  ALLOWERASING=true
 check "time installs with every option set" exited_with 0
 check "with every option set no dnf call carries a retry, lock, proxy, or variable setting" no_call_is_forbidden
 check "no control value is written to the dnf configuration" dnf_configuration_is "${configuration_before}"
