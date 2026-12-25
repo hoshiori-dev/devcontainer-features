@@ -102,14 +102,14 @@ The feature SHALL accept the option `tinymistVersion` as declared here and insta
 
 - **WHEN** the feature is installed with `installTinymist` enabled and without `tinymistVersion`, or with
   `tinymistVersion` set to `latest`
-- **THEN** the first line of `tinymist --version`, run as the remote user, equals `tinymist v<version>` for the release
-  that the latest-release redirect pointed to during the build
+- **THEN** `tinymist -V`, run as the remote user, equals `tinymist <version>` for the release that the latest-release
+  redirect pointed to during the build
 
 #### Scenario: Explicit tinymistVersion
 
 - **WHEN** the feature is installed with `installTinymist` enabled and `tinymistVersion` naming a published stable
   release at or above `0.14.0`, with or without a single leading `v`
-- **THEN** the first line of `tinymist --version` run as the remote user and as root equals `tinymist v<version>`
+- **THEN** `tinymist -V` run as the remote user and as root equals `tinymist <version>`
 
 #### Scenario: Rejected tinymistVersion
 
@@ -270,12 +270,11 @@ relies on TLS alone (accepted risk).
 ### Requirement: Extract and verify tinymist binary
 
 After checksum verification, the feature SHALL extract only `tinymist` from the archive into a temporary directory and
-verify that the first line of `tinymist --version` equals `tinymist v<version>` before staging or replacing
-`/usr/local/bin/tinymist`.
+verify that `tinymist -V` equals `tinymist <version>` before staging or replacing `/usr/local/bin/tinymist`.
 
 #### Scenario: Extracted tinymist version mismatch
 
-- **WHEN** the extracted `tinymist` executable fails to run or its first version line is not `tinymist v<version>`
+- **WHEN** the extracted `tinymist` executable fails to run or `tinymist -V` does not equal `tinymist <version>`
 - **THEN** the build fails with a message naming the expected and reported versions, and no target file is changed
 
 ### Requirement: CJK system fonts

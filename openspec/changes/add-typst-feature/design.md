@@ -27,9 +27,10 @@ Upstream facts verified on 2026-12-25 via GitHub API and Docker rehearsals (`deb
   `location: https://github.com/Myriad-Dreamin/tinymist/releases/tag/v0.15.14`. Releases include static musl `.tar.gz`
   archives (`tinymist-x86_64-unknown-linux-musl.tar.gz` and `tinymist-aarch64-unknown-linux-musl.tar.gz`), per-asset
   `.sha256` files (formatted `<64-hex> *<filename>`), and `sha256.sum`. The archive contains
-  `tinymist-<arch>-unknown-linux-musl/tinymist`. The first line of `tinymist --version` is `tinymist v0.15.14`.
-  `tinymist completion` supports `bash`, `elvish`, `fig`, `fish`, `powershell`, `zsh`, and `nushell`. Tinymist embeds
-  Typst and the `typstyle` formatter.
+  `tinymist-<arch>-unknown-linux-musl/tinymist`. `tinymist -V` outputs `tinymist <version>` consistently across
+  `0.14.0`–`0.15.14` (releases `v0.14.0`–`v0.15.12` omit the version on line 1 of `tinymist --version`, printing
+  `tinymist`, whereas `v0.15.14` prints `tinymist v0.15.14`). `tinymist completion` supports `bash`, `elvish`, `fig`,
+  `fish`, `powershell`, `zsh`, and `nushell`. Tinymist embeds Typst and the `typstyle` formatter.
 - **Standalone `typstyle` omitted:** `typstyle-rs/typstyle` (`v0.15.4`) ships no `aarch64-unknown-linux-musl` binary,
   and Tinymist already bundles `typstyle` formatting.
 - **Font discovery and Variable Font threshold:** Typst embeds only four fonts (`DejaVu Sans Mono`, `Libertinus Serif`,
@@ -59,8 +60,8 @@ Upstream facts verified on 2026-12-25 via GitHub API and Docker rehearsals (`deb
   `--proto-redir '=https'` where GitHub redirects); `releases/latest` is read with `--head` without following redirects.
   Checked by code inspection against the URL inventory and by `curl` stand-ins in `fail_contract`.
 - **Verify before use:** Tinymist is not extracted until its `.sha256` file holds a single entry matching the archive
-  filename and the SHA-256 digest matches. Both binaries must pass `--version` checks before staging any target file.
-  Checked by `fail_contract`.
+  filename and the SHA-256 digest matches. Both binaries must pass version checks (`typst --version` and `tinymist -V`)
+  before staging any target file. Checked by `fail_contract`.
 - **Stage everything, then rename:** binaries and enabled completion files are staged beside their destinations and
   moved atomically into place only after all verification and generation succeed; disabling `installTinymist` or
   `installCompletions` removes files only after checks and staging succeed. Checked by `fail_contract` and
@@ -130,8 +131,9 @@ Install only missing packages in one transaction per family and clean caches aft
 | AlmaLinux         | `curl`, `ca-certificates`, `tar`, `gzip`, `xz`, `coreutils` (`sha256sum`)       | `google-noto-sans-cjk-fonts`, `google-noto-serif-cjk-vf-fonts` |
 | Arch Linux        | `curl`, `ca-certificates`, `tar`, `gzip`, `xz`, `coreutils` (`sha256sum`)       | `noto-fonts-cjk` (via `pacman -Syu --needed`)                  |
 
-`ca-certificates` is installed when `/etc/ssl/certs/ca-certificates.crt` is absent. No `fontconfig` or `gpg` package is
-needed.
+`ca-certificates` is installed when no standard system CA bundle is present (`/etc/ssl/certs/ca-certificates.crt`,
+`/etc/pki/tls/certs/ca-bundle.crt`, `/etc/ssl/ca-bundle.pem`, or `/etc/ssl/cert.pem`). No `fontconfig` or `gpg` package
+is needed.
 
 ### Completions layout
 
@@ -171,7 +173,7 @@ Generated offline from the verified (or already-installed) binaries, mode `0644`
   `release-assets.githubusercontent.com`; no script is piped to a shell.
 - **Verification:** Tinymist archives are SHA-256 verified against the release `.sha256` file (unsigned; TLS-only risk
   accepted in spec). Typst releases publish no checksum, signature, or attestation, so the download relies on TLS alone
-  (accepted in spec). Both extracted binaries are checked with `--version` before staging.
+  (accepted in spec). Both extracted binaries are checked (`typst --version` and `tinymist -V`) before staging.
 - **Isolation:** No `containerEnv`, `mounts`, lifecycle hooks, home directory writes, or shell rc edits. VS Code
   customization requests only the official `myriad-dreamin.tinymist` extension without writing settings.
 
