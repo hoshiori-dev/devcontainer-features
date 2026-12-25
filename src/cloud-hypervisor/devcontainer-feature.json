@@ -1,0 +1,28 @@
+{
+  "id": "cloud-hypervisor",
+  "version": "1.0.0",
+  "name": "Cloud Hypervisor",
+  "description": "Installs Cloud Hypervisor and ch-remote from GitHub Releases with optional EDK2 UEFI firmware, and aligns the remote user's group with /dev/kvm at container start without elevated privileges.",
+  "documentationURL": "https://github.com/hoshiori-dev/devcontainer-features/tree/main/src/cloud-hypervisor",
+  "options": {
+    "version": {
+      "type": "string",
+      "proposals": [
+        "latest",
+        "54.2"
+      ],
+      "default": "latest",
+      "description": "Cloud Hypervisor release to install: \"latest\", or MAJOR.MINOR (40.0 or newer, optional leading \"v\")."
+    },
+    "firmware": {
+      "type": "boolean",
+      "default": true,
+      "description": "Install the architecture's prebuilt EDK2 UEFI firmware (CLOUDHV.fd on amd64, CLOUDHV_EFI.fd on arm64) to /usr/local/share/cloud-hypervisor/."
+    }
+  },
+  "entrypoint": "/usr/local/share/cloud-hypervisor/align_kvm_group.sh",
+  "postStartCommand": "/usr/local/share/cloud-hypervisor/check.sh",
+  "installsAfter": [
+    "ghcr.io/devcontainers/features/common-utils"
+  ]
+}
