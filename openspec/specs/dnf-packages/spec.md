@@ -75,9 +75,9 @@ The feature SHALL accept the option `networkTimeout` as declared here.
 ### Requirement: Installation controls are validated before changes
 
 The feature SHALL validate `installWeakDeps`, `refreshPolicy`, `cleanup`, `networkTimeout`, `best`,
-`enableRepositories`, `disableRepositories`, `parallelDownloads` and all package entries before invoking any
-package-manager command or creating any cache. Boolean options SHALL accept only `true` or `false`; enum options SHALL
-accept only their declared values, in the letter case declared, and never an empty value.
+`enableRepositories`, `disableRepositories`, `parallelDownloads`, `allowErasing` and all package entries before invoking
+any package-manager command or creating any cache. Boolean options SHALL accept only `true` or `false`; enum options
+SHALL accept only their declared values, in the letter case declared, and never an empty value.
 
 #### Scenario: Invalid control fails before any change
 
@@ -123,6 +123,12 @@ accept only their declared values, in the letter case declared, and never an emp
 
 - **WHEN** the same identifier appears in `enableRepositories` and `disableRepositories`
 - **THEN** the feature exits with status 1, names the identifier, and changes nothing, also when packages is empty
+
+#### Scenario: Allow erasing values are validated
+
+- **WHEN** `allowErasing` is a value other than `true` or `false`, such as an empty value, `TRUE`, `1`, or shell text,
+  also when `packages` is empty
+- **THEN** the feature exits with status 1, names `allowErasing`, runs no command contained in it, and changes nothing
 
 ### Requirement: Network timeout is scoped to installation
 
@@ -298,14 +304,58 @@ listed packages.
 
 ### Requirement: Installed packages are not erased
 
-The feature SHALL NOT remove an installed package to resolve a conflict with a listed package or its dependencies; such
-a conflict SHALL fail the feature. An installed package that a newly installed package obsoletes MAY be replaced by it.
+With `allowErasing=false` (the default), the feature SHALL NOT pass `--allowerasing` and SHALL NOT remove an installed
+package to resolve a conflict with a listed package or its dependencies; such a conflict SHALL fail the feature. An
+installed package that a newly installed package obsoletes MAY be replaced by it.
 
 #### Scenario: Conflict with an installed package fails
 
-- **WHEN** `packages` names a package that conflicts with an installed package
+- **WHEN** `allowErasing` is omitted or `false` and `packages` names a package that conflicts with an installed package
 - **THEN** the feature exits with a non-zero status, installs none of the listed packages, and the installed package
   stays
+
+#### Scenario: Allow erasing is omitted from the dnf call by default
+
+- **WHEN** `allowErasing` is omitted or `false`
+- **THEN** the feature's `dnf install` call does not carry `--allowerasing`
+
+### Requirement: Explicit conflict replacement is scoped to installation
+
+With `allowErasing=true`, the feature SHALL pass `--allowerasing` to its `dnf install` call so that `dnf` MAY remove
+installed packages — whether shipped by the base image or installed by an earlier invocation of this feature — when
+needed to resolve conflicts or broken dependencies for the listed packages. The option applies to that invocation only
+and SHALL NOT persist in the image.
+
+#### Scenario: Conflict with a base-image package is resolved when allowErasing is true
+
+- **WHEN** `allowErasing=true` and `packages` names a package that conflicts with a non-protected package shipped by the
+  base image (such as `curl` replacing `curl-minimal` or `coreutils-single` replacing `coreutils`)
+- **THEN** the feature exits with status 0, the listed package is installed, and the conflicting base-image package is
+  removed
+
+#### Scenario: Conflict with an earlier feature installation is resolved when allowErasing is true
+
+- **WHEN** a first invocation installs a package and a second invocation sets `allowErasing=true` with `packages` naming
+  a package that conflicts with that earlier package
+- **THEN** the second invocation exits with status 0, installs the newly listed package, and removes the conflicting
+  earlier package
+
+#### Scenario: Allow erasing reaches the install call when enabled
+
+- **WHEN** `allowErasing=true` and `packages` names at least one valid package
+- **THEN** the feature's `dnf install` call carries `--allowerasing` after `install` and before `--`
+
+### Requirement: Conflict replacement keeps protected packages and verification
+
+`--allowerasing` permits `dnf` to erase any non-protected conflicting or dependent package needed for the transaction,
+not only a single minimal variant such as `curl-minimal`. The feature accepts this risk because `allowErasing=true` is
+explicit in the configuration and matches `dnf`'s native conflict resolution. `dnf`'s `protected_packages` guard SHALL
+stay in effect; the feature SHALL NOT weaken it, pass `--skip-broken`, or relax signature or TLS checks.
+
+#### Scenario: Protected packages and checks stay active under allowErasing
+
+- **WHEN** `allowErasing=true` is used to install packages
+- **THEN** the feature passes no `--skip-broken`, no `protected_packages` override, and no signature or TLS override
 
 ### Requirement: Image without dnf
 
@@ -451,10 +501,10 @@ signing keys, or unrelated paths.
 
 ### Requirement: Installing the feature twice
 
-Installing the feature a second time SHALL leave installed every package that either installation listed, and SHALL
-treat the second list as a first installation would. The second installation MAY upgrade an installed package that its
-list names without a version, or that a package of its list needs, and SHALL install a version its list pins, also below
-the installed one.
+A second installation SHALL treat its list like a first and leave installed every package either run listed, except a
+package obsoleted by a new one or removed when the second run sets `allowErasing=true`. `allowErasing=true` SHALL NOT
+carry over to the second run. The second run MAY upgrade an installed package named without a version or needed by its
+list, and SHALL install any pinned version, also below the installed one.
 
 #### Scenario: Same list on the second install
 
@@ -492,6 +542,13 @@ the installed one.
   and `parallelDownloads`
 - **THEN** both installations succeed, every listed package is installed, and the image's repository files and `dnf`
   configuration are unchanged
+
+#### Scenario: Allow erasing does not carry over to the second install
+
+- **WHEN** the first invocation runs with `allowErasing=true`, and the second invocation omits `allowErasing` (or sets
+  `allowErasing=false`) with `packages` naming a package that conflicts with an installed package
+- **THEN** the second invocation fails with a non-zero status, installs none of its listed packages, and leaves the
+  conflicting installed package in place
 
 ### Requirement: Option best
 
@@ -1015,3 +1072,17 @@ proxy or a repository variable.
 
 - **WHEN** the image's configuration or the build environment sets a proxy or a repository variable
 - **THEN** `dnf` receives it as it would outside the feature, and the feature adds, changes, and removes none
+
+### Requirement: Option allowErasing
+
+The feature SHALL accept the option `allowErasing` as declared here.
+
+| Field   | Value     |
+| ------- | --------- |
+| Type    | `boolean` |
+| Default | `false`   |
+
+#### Scenario: Omitted allowErasing
+
+- **WHEN** `allowErasing` is omitted
+- **THEN** the feature uses `false` as specified by the requirements below
