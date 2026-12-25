@@ -139,14 +139,21 @@ optionally `TYPST_PACKAGE_PATH` for local/vendored packages) in your `devcontain
 ```jsonc
 {
   "mounts": [
-    "source=typst-package-cache,target=/var/cache/typst/packages,type=volume"
+    "source=typst-package-cache-${devcontainerId},target=/var/cache/typst/packages,type=volume"
   ],
   "remoteEnv": {
     "TYPST_PACKAGE_CACHE_PATH": "/var/cache/typst/packages",
     "TYPST_PACKAGE_PATH": "${containerWorkspaceFolder}/typst-packages"
-  }
+  },
+  "postCreateCommand": "sudo chown \"$(id -u):$(id -g)\" /var/cache/typst/packages"
 }
 ```
+
+- A fresh Docker volume belongs to root, so the `chown` (which requires passwordless `sudo`) hands it to a non-root
+  remote user such as `vscode`. Omit `postCreateCommand` when running as root.
+- `typst-package-cache-${devcontainerId}` gives each dev container its own volume. A fixed name such as
+  `typst-package-cache` shares downloaded `@preview` packages across containers; share one only between containers with
+  the same remote user ID, since `chown` changes the top directory alone.
 
 ## Custom CA certificates (user configuration)
 
