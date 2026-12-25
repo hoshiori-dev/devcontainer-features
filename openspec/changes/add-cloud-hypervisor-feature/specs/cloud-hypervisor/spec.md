@@ -128,12 +128,13 @@ The feature SHALL download static assets from
 
 ### Requirement: Binary version verification before replacement
 
-Before moving either staged binary into `/usr/local/bin/`, the feature SHALL execute the staged binaries with
-`--version` and confirm they print `cloud-hypervisor v<version>` and `ch-remote v<version>`.
+Before moving either staged binary into `/usr/local/bin/`, the feature SHALL execute each staged binary with `--version`
+and confirm its first output line equals `<tool> v<version>` or `<tool> v<version>.0`.
 
 #### Scenario: Version output mismatch
 
-- **WHEN** a downloaded binary fails to execute or does not report the expected `v<version>` string
+- **WHEN** a downloaded binary fails to execute or its first output line is neither `<tool> v<version>` nor
+  `<tool> v<version>.0`
 - **THEN** the install fails before replacing any existing binary under `/usr/local/bin/`
 
 ### Requirement: EDK2 UEFI firmware release assets

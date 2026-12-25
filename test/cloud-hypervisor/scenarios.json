@@ -1,0 +1,33 @@
+{
+  "test_version_floor": {
+    "image": "debian:13",
+    "features": {
+      "cloud-hypervisor": {
+        "version": "v40.0",
+        "firmware": false
+      }
+    }
+  },
+  "test_firmware_toggle": {
+    "image": "mcr.microsoft.com/devcontainers/base:ubuntu24.04",
+    "remoteUser": "vscode",
+    "features": {
+      "cloud-hypervisor": {
+        "firmware": true
+      }
+    }
+  },
+  "test_kvm_alignment": {
+    "image": "mcr.microsoft.com/devcontainers/base:ubuntu24.04",
+    "remoteUser": "vscode",
+    "features": {
+      "cloud-hypervisor": {}
+    }
+  },
+  "fail_contract": {
+    "image": "debian:13",
+    "features": {
+      "cloud-hypervisor": {}
+    }
+  }
+}

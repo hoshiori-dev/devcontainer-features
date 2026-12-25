@@ -18,7 +18,7 @@ running Docker `29.10.2`:
   `debian:13`, and `fedora:44`.
 - **Distribution packages:** None of Ubuntu 24.04, Debian 13, or Fedora 44 ships `cloud-hypervisor` in its official
   repositories. Only Fedora 44 ships `libvirt-daemon-driver-ch` (`12.0.0-6.fc44`). All three ship `virtiofsd`,
-  `qemu-img`/`qemu-utils`, `swtpm`, `libcap`, `iproute2`, `iptables`/`nftables`, and `acl`.
+  `qemu-img`/`qemu-utils`, `swtpm`, `libcap`, `iproute2`/`iproute`, `iptables`/`nftables`, and `acl`.
 - **Release tags and redirects:**
   - `cloud-hypervisor/cloud-hypervisor` tags follow `vMAJOR.MINOR` (for example `v40.0`, `v54.2`, `v55.0`).
     `HEAD https://github.com/cloud-hypervisor/cloud-hypervisor/releases/latest` answers `302` with
@@ -39,6 +39,14 @@ running Docker `29.10.2`:
   `/dev/vhost-vsock`) is `crw-rw---- 1 root 991`, while the container's `kvm` group had GID `1001`. Adding `vscode` to
   the container's `kvm` group still failed with `CreateHypervisor(VmCreate(Permission denied (os error 13)))` until the
   user gained access to GID `991`.
+- **Upstream `--version` output format across `v40.0`–`v55.0`:**
+  - `v40.0`–`v50.0` print `cloud-hypervisor v<MAJOR>.<MINOR>.0` and `ch-remote v<MAJOR>.<MINOR>.0`.
+  - `v51.0`, `v52.0`, `v54.0`, `v54.2`, and `v55.0` print `cloud-hypervisor v<MAJOR>.<MINOR>` and
+    `ch-remote v<MAJOR>.<MINOR>`.
+  - `v53.0` prints two lines for `cloud-hypervisor --version` (`cloud-hypervisor v53.0` followed by
+    `Migration Protocol Versions: 0`) and `ch-remote v53.0`.
+  - Binary verification and same-version skip detection therefore match the first line against `<tool> v<version>` or
+    `<tool> v<version>.0`.
 - **Other runtime behavior confirmed empirically:**
   - Docker's default seccomp profile blocks `io_uring`, but Cloud Hypervisor logs a warning
     (`io_uring runtime probe failed for RAW, trying next backend`) and falls back cleanly without crashing; in
@@ -84,8 +92,8 @@ running Docker `29.10.2`:
   44).
 - libvirt integration or installing `libvirt-daemon-driver-ch`.
 - Declaring `privileged`, `capAdd`, `securityOpt`, `mounts`, `init`, or running `setcap`.
-- Installing optional companion tools (`virtiofsd`, `qemu-img`, `swtpm`, `iproute2`, `iptables`, `nftables`, `acl`),
-  `rust-hypervisor-firmware`, or prebuilt guest kernels.
+- Installing optional companion tools (`virtiofsd`, `qemu-img`, `swtpm`, `iproute2`/`iproute`, `iptables`, `nftables`,
+  `acl`), `rust-hypervisor-firmware`, or prebuilt guest kernels.
 - Persistent named volumes (Cloud Hypervisor is daemonless and takes disk/socket paths per invocation).
 
 ## Decisions
@@ -183,7 +191,7 @@ Matches `libvirt-in-docker` and `libvirt-outside-of-docker`. Alpine is explicitl
   - `/run/cloud-hypervisor/status` is present and readable, not writable by non-root remote user;
   - `check.sh` succeeds (exiting `0` with `--device=/dev/kvm` guidance when `/dev/kvm` is absent);
   - clean package-manager caches and no temporary files left behind.
-- **`duplicate.sh`**, on every compatibility image: installs `version: "54.2"`, `firmware: true`, then defaults
+- **`duplicate.sh`**, on every compatibility image: installs `version: "54.2"`, `firmware: false`, then defaults
   (`latest`, `firmware: true`). Asserts `latest` version and firmware file intact.
 - **Scenarios** (`scenarioArchitectures: ["amd64", "arm64"]`):
   - `test_version_floor` (`debian:13`, `version: "v40.0"`, `firmware: false`): leading `v`, minimum release, firmware
