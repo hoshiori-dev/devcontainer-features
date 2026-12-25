@@ -5,11 +5,11 @@
 # metadata. Spec scenarios "URL or path is refused", "Package file name is refused", "Option-like entry is refused",
 # "Group, module, and dependency expressions are refused", "Shell metacharacters, globs, and inner whitespace are
 # refused", "Invalid control fails before any change", "Empty list ignores installation controls", "Timeout boundaries
-# are validated", "Parallel download boundaries are validated", "Best policy values are validated", "Repository
-# identifiers are validated", "Identifier in both repository lists is refused", "Empty list is a no-op" and "Image
-# without dnf fails clearly" (both with a PATH that holds no dnf), "Unknown repository fails before installation",
-# "Identifier in another letter case is unknown", "Repository list cannot be read", and "Missing cached metadata fails
-# without refresh".
+# are validated", "Parallel download boundaries are validated", "Best policy values are validated", "Allow erasing values
+# are validated", "Repository identifiers are validated", "Identifier in both repository lists is refused", "Empty list
+# is a no-op" and "Image without dnf fails clearly" (both with a PATH that holds no dnf), "Unknown repository fails
+# before installation", "Identifier in another letter case is unknown", "Repository list cannot be read", and "Missing
+# cached metadata fails without refresh".
 set -euo pipefail
 
 # shellcheck source=/dev/null
@@ -46,6 +46,8 @@ readonly INVALID_CONTROLS=(
   "parallelDownloads PARALLELDOWNLOADS=1.5" "parallelDownloads PARALLELDOWNLOADS=１２"
   "parallelDownloads PARALLELDOWNLOADS=\$(touch /tmp/pwned)"
   "parallelDownloads PARALLELDOWNLOADS=999999999999999999999999"
+  "allowErasing ALLOWERASING=" "allowErasing ALLOWERASING=yes" "allowErasing ALLOWERASING=TRUE"
+  "allowErasing ALLOWERASING=1" "allowErasing ALLOWERASING=\$(touch /tmp/pwned)"
 )
 
 # Identifiers that neither repository list accepts: a pattern, a leading "-", a "/", a "=", inner whitespace, a
@@ -160,6 +162,10 @@ for best in inherit true false; do
   run_install PATH="${STUB_PATH}" PACKAGES="" BEST="${best}"
   check "an empty list succeeds with best=${best}" exited_with 0
 done
+for allow_erasing in true false; do
+  run_install PATH="${STUB_PATH}" PACKAGES="" ALLOWERASING="${allow_erasing}"
+  check "an empty list succeeds with allowErasing=${allow_erasing}" exited_with 0
+done
 run_install PATH="${STUB_PATH}" PACKAGES="" BEST=true PARALLELDOWNLOADS=20 \
   ENABLEREPOSITORIES="${UNKNOWN_REPOSITORY}" DISABLEREPOSITORIES=" A-b_c.d:e ,, 9 "
 check "an empty list succeeds with repository identifiers the image does not configure" exited_with 0
@@ -176,7 +182,8 @@ done
 
 run_install PATH="${NO_DNF_PATH}" PACKAGES=""
 check "without dnf on PATH an empty list exits with status 0" exited_with 0
-run_install PATH="${NO_DNF_PATH}" PACKAGES="" BEST=false PARALLELDOWNLOADS=1 ENABLEREPOSITORIES="${UNKNOWN_REPOSITORY}"
+run_install PATH="${NO_DNF_PATH}" PACKAGES="" BEST=false PARALLELDOWNLOADS=1 ALLOWERASING=true \
+  ENABLEREPOSITORIES="${UNKNOWN_REPOSITORY}"
 check "without dnf on PATH an empty list with valid repository and solver controls exits with status 0" exited_with 0
 run_install PATH="${NO_DNF_PATH}" PACKAGES=bc
 check "without dnf on PATH the list bc exits with status 1" exited_with 1

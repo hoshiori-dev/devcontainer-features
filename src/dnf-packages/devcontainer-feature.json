@@ -1,6 +1,6 @@
 {
   "id": "dnf-packages",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "name": "DNF packages",
   "description": "Installs listed system packages from the repositories the image already configures.",
   "documentationURL": "https://github.com/hoshiori-dev/devcontainer-features/tree/main/src/dnf-packages",
@@ -67,6 +67,11 @@
       "type": "string",
       "default": "",
       "description": "Upper bound of simultaneous downloads (1\u201320), or empty to inherit image settings; applies only to this invocation."
+    },
+    "allowErasing": {
+      "type": "boolean",
+      "default": false,
+      "description": "Allow removing installed packages to resolve dependency conflicts during this invocation; DNF's protected_packages guard remains active."
     }
   }
 }
