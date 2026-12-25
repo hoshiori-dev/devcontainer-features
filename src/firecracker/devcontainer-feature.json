@@ -1,0 +1,32 @@
+{
+  "id": "firecracker",
+  "version": "1.0.0",
+  "name": "Firecracker",
+  "description": "Installs Firecracker and jailer (and optionally bundled helper tools) from checksum-verified GitHub releases, adds minimal networking prerequisites, and prepares KVM access and persistent VM storage in a privileged dev container.",
+  "documentationURL": "https://github.com/hoshiori-dev/devcontainer-features/tree/main/src/firecracker",
+  "options": {
+    "version": {
+      "type": "string",
+      "proposals": ["latest", "1.19.0"],
+      "default": "latest",
+      "description": "Firecracker release to install (latest, or a release version such as 1.19.0 at or above 1.5.0, with or without a leading v)."
+    },
+    "extraTools": {
+      "type": "boolean",
+      "default": false,
+      "description": "Install the other non-debug executable binaries bundled in the release archive (such as cpu-template-helper, snapshot-editor, seccompiler-bin, and rebase-snap when present)."
+    }
+  },
+  "privileged": true,
+  "init": true,
+  "mounts": [
+    {
+      "source": "firecracker-data-${devcontainerId}",
+      "target": "/var/lib/firecracker",
+      "type": "volume"
+    }
+  ],
+  "entrypoint": "/usr/local/share/firecracker/start.sh",
+  "postStartCommand": "/usr/local/share/firecracker/check.sh",
+  "installsAfter": ["ghcr.io/devcontainers/features/common-utils"]
+}
