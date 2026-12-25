@@ -1,0 +1,27 @@
+{
+  "test_minimal": {
+    "image": "debian:12",
+    "features": {
+      "typst": {
+        "installTinymist": false,
+        "installCjkFonts": false,
+        "installCompletions": false
+      }
+    }
+  },
+  "test_version_floor": {
+    "image": "almalinux:10",
+    "features": {
+      "typst": {
+        "version": "v0.14.0",
+        "tinymistVersion": "v0.14.0"
+      }
+    }
+  },
+  "fail_contract": {
+    "image": "debian:12",
+    "features": {
+      "typst": {}
+    }
+  }
+}

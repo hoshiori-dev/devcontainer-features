@@ -1,0 +1,49 @@
+{
+  "id": "typst",
+  "version": "1.0.0",
+  "name": "Typst",
+  "description": "Installs the Typst CLI and optional Tinymist CLI (LSP, preview server, lint, and built-in typstyle formatter), Noto CJK system fonts, offline shell completions, and the Tinymist VS Code extension.",
+  "documentationURL": "https://github.com/hoshiori-dev/devcontainer-features/tree/main/src/typst",
+  "options": {
+    "version": {
+      "type": "string",
+      "proposals": [
+        "latest",
+        "0.15.0"
+      ],
+      "default": "latest",
+      "description": "Typst release to install: latest, or MAJOR.MINOR.PATCH (0.14.0 or newer, optional leading v)."
+    },
+    "installTinymist": {
+      "type": "boolean",
+      "default": true,
+      "description": "Install the Tinymist CLI (LSP, preview server, lint, and built-in typstyle formatter) to /usr/local/bin/tinymist."
+    },
+    "tinymistVersion": {
+      "type": "string",
+      "proposals": [
+        "latest",
+        "0.15.12"
+      ],
+      "default": "latest",
+      "description": "Tinymist release to install when installTinymist is true: latest, or MAJOR.MINOR.PATCH (0.14.0 or newer, optional leading v). Validated even when installTinymist is false."
+    },
+    "installCjkFonts": {
+      "type": "boolean",
+      "default": true,
+      "description": "Install Noto CJK Sans and Serif system fonts from the image's configured signed repositories."
+    },
+    "installCompletions": {
+      "type": "boolean",
+      "default": true,
+      "description": "Install bash, zsh, and fish completion scripts for typst (and tinymist when enabled) to system completion directories."
+    }
+  },
+  "customizations": {
+    "vscode": {
+      "extensions": [
+        "myriad-dreamin.tinymist"
+      ]
+    }
+  }
+}
